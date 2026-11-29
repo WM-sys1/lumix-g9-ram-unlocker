@@ -123,12 +123,12 @@ struct ContentView: View {
     // MARK: - Top Telemetry & Cinema Assist Bar
     private var topBar: some View {
         HStack(spacing: 8) {
-            Button(cam.connected ? "LIVE \(Int(cam.fps.rounded()))fps" : "Connect G9") {
+            Button(cam.connected ? "\(Int(cam.fps.rounded()))fps" : "Connect G9") {
                 haptic.selectionChanged()
                 if cam.connected { cam.disconnect() } else { cam.connect() }
             }
-            .font(.subheadline.bold())
-            .padding(.horizontal, 14).padding(.vertical, 9)
+            .font(.caption2.bold().monospacedDigit())
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .foregroundColor(.white)
             .shadow(color: .black.opacity(0.6), radius: 2)
             .liquidGlass(in: Capsule(), tint: cam.connected ? .green : .blue)
