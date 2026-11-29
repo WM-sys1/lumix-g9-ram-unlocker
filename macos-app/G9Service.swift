@@ -133,6 +133,62 @@ final class G9Service: ObservableObject {
         }
     }
 
+    /// Zero-SD-Card Full RAM-Only Injection: uploads g9_ram_exec_stub.bin + PAYLOAD.BIN body + SCRIPT.TXT
+    /// directly into verified camera DRAM (~12-15s with fast 2ms USB pacing).
+    func injectRamOnly(commands: [String]) {
+        guard connected, !busy else { return }
+        busy = true
+        injectionDone = false
+        message = nil
+        let scriptText = commands.joined(separator: "\n") + "\n"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let tool = try Self.resource("g9_ram_tool")
+                let ramStub = try Self.resource("g9_ram_exec_stub.bin")
+                let payloadURL = try Self.resource("PAYLOAD.BIN")
+                let payloadRaw = try Data(contentsOf: payloadURL)
+                guard payloadRaw.count > 16 else { throw G9Error.commandFailed("Invalid PAYLOAD.BIN") }
+                let payloadBody = payloadRaw.subdata(in: 16..<payloadRaw.count)
+
+                let tmpDir = FileManager.default.temporaryDirectory
+                let bodyTmp = tmpDir.appendingPathComponent("g9_payload_body.bin")
+                let scriptTmp = tmpDir.appendingPathComponent("g9_ram_script.bin")
+                try payloadBody.write(to: bodyTmp, options: .atomic)
+
+                // Build [0x06A7FFE0..]: "RAMS" (4B) + len (4B) + 24B pad + SCRIPT.TXT @ 0x06A80000 + NUL
+                let scriptBytes = Data(scriptText.utf8)
+                var blob = Data(capacity: 32 + scriptBytes.count + 4)
+                var magic: UInt32 = 0x52414d53 // "RAMS"
+                var slen = UInt32(scriptBytes.count)
+                blob.append(Data(bytes: &magic, count: 4))
+                blob.append(Data(bytes: &slen, count: 4))
+                blob.append(Data(count: 24))
+                blob.append(scriptBytes)
+                blob.append(0)
+                try blob.write(to: scriptTmp, options: .atomic)
+
+                self?.appendFromBackground("Zero-SD RAM upload: stub (112B) + payload (\(payloadBody.count)B) + script (\(scriptBytes.count)B)...")
+                _ = try self?.run(tool, ["loadbin", "0x06a70000", ramStub.path])
+                _ = try self?.run(tool, ["loadbin", "0x06a71000", bodyTmp.path])
+                _ = try self?.run(tool, ["loadbin", "0x06a7ffe0", scriptTmp.path])
+
+                let read = try self?.run(tool, ["read16", "0x0656bc12"]) ?? ""
+                let value = try Self.parse(read, address: 0x0656bc12)
+                if value != 0xf104 {
+                    guard value == 0xb5f0 else { throw G9Error.unsafeHook(UInt16(truncatingIfNeeded: value)) }
+                    _ = try self?.run(tool, ["write16", "0x0656bc12", "0xb5f0", "0xf104", "0x0656bc14", "0xf5ad", "0xb1f5"])
+                } else {
+                    self?.appendFromBackground("Hook already installed; skipped write16.")
+                }
+                try? FileManager.default.removeItem(at: bodyTmp)
+                try? FileManager.default.removeItem(at: scriptTmp)
+                DispatchQueue.main.async { [weak self] in self?.injectionDone = true; self?.busy = false }
+            } catch {
+                self?.fail(error)
+            }
+        }
+    }
+
     func checkStatus() {
         guard connected, !busy else { return }
         busy = true

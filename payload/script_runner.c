@@ -249,38 +249,46 @@ uint32_t payload_main(const g9_api_t *api) {
         mb->arg = 0;
     }
 
-    char path[27];
-    path[0]='\\'; path[1]='P'; path[2]='R'; path[3]='I'; path[4]='V';
-    path[5]='A';  path[6]='T'; path[7]='E'; path[8]='\\'; path[9]='G';
-    path[10]='9'; path[11]='_'; path[12]='M'; path[13]='O'; path[14]='D';
-    path[15]='\\'; path[16]='S'; path[17]='C'; path[18]='R'; path[19]='I';
-    path[20]='P'; path[21]='T'; path[22]='.'; path[23]='T'; path[24]='X';
-    path[25]='T'; path[26]='\0';
-
+    char *buf = (char *)SCRIPT_BUF_ADDR;
     uint32_t vol = 0, fd = 0, nread = 0;
-    int opened = 0;
-    for (uint32_t slot = 0; slot < 3u; ++slot) {
-        if (fs_get_vol(slot, &vol) == 0) {
-            if (fs_open(vol, &fd, path, 0, 2, 0) == 0) {
-                opened = 1;
-                break;
+    int from_ram = 0;
+    volatile uint32_t *ram_hdr = (volatile uint32_t *)0x06a7ffe0u;
+    if (ram_hdr[0] == 0x52414d53u && ram_hdr[1] > 0u && ram_hdr[1] < SCRIPT_MAX_LEN) {
+        nread = ram_hdr[1];
+        buf[nread] = '\0';
+        from_ram = 1;
+    } else {
+        char path[27];
+        path[0]='\\'; path[1]='P'; path[2]='R'; path[3]='I'; path[4]='V';
+        path[5]='A';  path[6]='T'; path[7]='E'; path[8]='\\'; path[9]='G';
+        path[10]='9'; path[11]='_'; path[12]='M'; path[13]='O'; path[14]='D';
+        path[15]='\\'; path[16]='S'; path[17]='C'; path[18]='R'; path[19]='I';
+        path[20]='P'; path[21]='T'; path[22]='.'; path[23]='T'; path[24]='X';
+        path[25]='T'; path[26]='\0';
+
+        int opened = 0;
+        for (uint32_t slot = 0; slot < 3u; ++slot) {
+            if (fs_get_vol(slot, &vol) == 0) {
+                if (fs_open(vol, &fd, path, 0, 2, 0) == 0) {
+                    opened = 1;
+                    break;
+                }
             }
         }
-    }
-    if (!opened) {
-        st[2] = 0x4e4f5343u; /* "NOSC" */
-        return 0xffff0001u;
-    }
+        if (!opened) {
+            st[2] = 0x4e4f5343u; /* "NOSC" */
+            return 0xffff0001u;
+        }
 
-    char *buf = (char *)SCRIPT_BUF_ADDR;
-    if (fs_read(fd, buf, SCRIPT_MAX_LEN - 1u, &nread, 0, 0) != 0) {
+        if (fs_read(fd, buf, SCRIPT_MAX_LEN - 1u, &nread, 0, 0) != 0) {
+            fs_close(fd, 0);
+            st[2] = 0x52455252u; /* "RERR" */
+            return 0xffff0002u;
+        }
         fs_close(fd, 0);
-        st[2] = 0x52455252u; /* "RERR" */
-        return 0xffff0002u;
+        if (nread >= SCRIPT_MAX_LEN) nread = SCRIPT_MAX_LEN - 1u;
+        buf[nread] = '\0';
     }
-    fs_close(fd, 0);
-    if (nread >= SCRIPT_MAX_LEN) nread = SCRIPT_MAX_LEN - 1u;
-    buf[nread] = '\0';
 
     uint32_t ok_cnt = 0, err_cnt = 0;
     int touched_code = 0, want_log = 0;
@@ -549,7 +557,7 @@ uint32_t payload_main(const g9_api_t *api) {
     if (touched_code) {
         ic_inv();
     }
-    if (want_log) {
+    if (want_log && !from_ram) {
         write_log_txt(vol, ok_cnt, err_cnt);
     }
 

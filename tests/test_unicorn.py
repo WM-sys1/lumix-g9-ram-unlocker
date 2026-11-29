@@ -261,4 +261,27 @@ assert m.reg_read(arm.UC_ARM_REG_R0) == 0x00010000
 assert struct.unpack("<H", m.mem_read(LUT_ALLMODE, 2))[0] == 0xE013
 print("5. ALL-MODE HARDWARE 3D LUT VIEW ASSIST UNLOCK PASSED")
 
+# 6. Zero-SD-Card Full RAM-Only Mode (g9_ram_exec_stub.bin + RAM-resident SCRIPT.TXT @ 0x06A80000)
+ram_stub = (PAYLOAD_DIR / "g9_ram_exec_stub.bin").read_bytes()
+files.clear()  # Completely empty SD card!
+m.mem_write(STUB_ADDR, ram_stub)
+m.ctl_remove_cache(STUB_ADDR, STUB_ADDR + 0x400)
+m.mem_write(PAYLOAD_ADDR, runner_payload[16:])
+m.ctl_remove_cache(PAYLOAD_ADDR, PAYLOAD_ADDR + len(runner_payload))
+ram_script = b"vlog on\nlut_all on\nmagicmenu on\n"
+m.mem_write(0x06A80000, ram_script + b"\x00")
+m.mem_write(0x06A7FFE0, struct.pack("<2I", 0x52414D53, len(ram_script)))
+m.mem_write(0x06140000, struct.pack("<H", 0))
+m.mem_write(STATUS_ADDR, struct.pack("<4I", 0, 0, 0, 0))
+m.reg_write(arm.UC_ARM_REG_R0, SCRATCH + 0x1000)
+m.reg_write(arm.UC_ARM_REG_SP, STACK)
+m.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+m.emu_start(HOOK_ADDR | 1, STOP, timeout=3000000, count=5000000)
+assert m.reg_read(arm.UC_ARM_REG_PC) == STOP and m.reg_read(arm.UC_ARM_REG_SP) == STACK
+st6 = struct.unpack("<4I", m.mem_read(STATUS_ADDR, 16))
+assert st6[0] == 0x69000007 and st6[1] == 0x00030000 and st6[2] == 0x53435250, f"st6={[hex(x) for x in st6]}"
+assert struct.unpack("<H", m.mem_read(0x06140000, 2))[0] == 1
+assert struct.unpack("<H", m.mem_read(LUT_ALLMODE, 2))[0] == 0xE02F
+print(f"6. ZERO-SD-CARD FULL RAM-ONLY INJECTION PASSED (stub={len(ram_stub)} bytes)")
+
 print("ALL OFFLINE CORTEX-A7 VERIFICATION TESTS PASSED!")

@@ -9,11 +9,11 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
-static void sleep_20ms(void) { Sleep(20); }
+static void sleep_pacing(void) { Sleep(2); }
 #else
 #include <time.h>
-static void sleep_20ms(void) {
-    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000};
+static void sleep_pacing(void) {
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 2000000}; /* 2ms fast pacing */
     nanosleep(&pause, NULL);
 }
 #endif
@@ -94,7 +94,7 @@ static int cmd_48(libusb_device_handle *h, int is_write, int is_u32,
     req[15] = 0x00;
 
     if (!prepare(h, 0) || !bulk_io(h, 0x01, req, frame_size)) return 0;
-    sleep_20ms();
+    sleep_pacing();
     if (!prepare(h, 1) || !bulk_io(h, 0x82, &rclass, 1)) return 0;
     if (rclass != 0x08) {
         fprintf(stderr, "Unexpected response class 0x%02x\n", rclass);
@@ -205,32 +205,36 @@ int main(int argc, char **argv) {
         uint32_t base = (uint32_t)strtoul(argv[2], NULL, 16);
         FILE *f = fopen(argv[3], "rb");
         if (!f) { perror("fopen"); goto done; }
-        unsigned char buf[4096];
-        size_t n = fread(buf, 1, sizeof(buf), f);
+        unsigned char *buf = (unsigned char *)calloc(1, 65536);
+        if (!buf) { fclose(f); goto done; }
+        size_t n = fread(buf, 1, 65536, f);
         fclose(f);
-        if (n == 0 || (n % 4) != 0) {
+        if (n == 0) {
             fprintf(stderr, "Bad bin size: %zu\n", n);
+            free(buf);
             goto done;
         }
-        for (size_t off = 0; off < n; off += 4) {
+        size_t padded = (n + 3u) & ~3u;
+        if (base < 0x06a70000u || base + padded > 0x06ba0000u) {
+            fprintf(stderr, "ABORT: loadbin restricted to verified cave 0x06a70000..0x06ba0000\n");
+            free(buf);
+            goto done;
+        }
+        for (size_t off = 0; off < padded; off += 4) {
             uint32_t addr = base + (uint32_t)off;
             uint32_t nw = (uint32_t)buf[off] | ((uint32_t)buf[off+1] << 8) |
                           ((uint32_t)buf[off+2] << 16) | ((uint32_t)buf[off+3] << 24);
-            uint32_t before = 0, after = 0;
-            if (!cmd_48(handle, 0, 1, addr, 0, &before)) goto done;
-            if (base < 0x06a70000u || base + n > 0x06ba0000u) {
-                fprintf(stderr, "ABORT: loadbin restricted to verified cave 0x06a70000..0x06ba0000\n");
+            uint32_t after = 0;
+            /* Single-step write with hardware 0x49 readback verification (~20x faster!) */
+            if (!cmd_48(handle, 1, 1, addr, nw, &after)) { free(buf); goto done; }
+            if (after != nw) {
+                fprintf(stderr, "ABORT: readback mismatch at 0x%08x (got 0x%08x, exp 0x%08x)\n", addr, after, nw);
+                free(buf);
                 goto done;
             }
-            if (before != nw) {
-                if (!cmd_48(handle, 1, 1, addr, nw, &after)) goto done;
-                if (after != nw) {
-                    fprintf(stderr, "ABORT: readback mismatch at 0x%08x\n", addr);
-                    goto done;
-                }
-            }
         }
-        printf("LOADED %zu bytes (%zu words) to 0x%08x with full readback verify.\n", n, n/4, base);
+        free(buf);
+        printf("LOADED %zu bytes (%zu words) to 0x%08x with full readback verify.\n", padded, padded/4, base);
         rc = 0;
     } else {
         fputs("Invalid arguments.\n", stderr);

@@ -146,11 +146,13 @@ struct ContentView: View {
                         }
                     }
                 }
-                section(title: "2  Inject Loader into Camera RAM", subtitle: "Repeat after each cold boot") {
-                    HStack(spacing: 12) {
-                        Button("Inject Loader to G9") { service.inject() }
+                section(title: "2  Inject Loader into Camera RAM", subtitle: "Repeat after each cold boot — choose SD-Card (3s) or Zero-SD RAM-Only (~15s)") {
+                    HStack(spacing: 10) {
+                        Button("Inject via SD Card (3s)") { service.inject() }
                             .buttonStyle(.borderedProminent).disabled(!service.connected || service.busy)
-                        Button("Check Camera Status") { service.checkStatus() }
+                        Button("Inject Direct to RAM (No SD Card)") { service.injectRamOnly(commands: commands) }
+                            .disabled(!service.connected || service.busy)
+                        Button("Check Status") { service.checkStatus() }
                             .disabled(!service.connected || service.busy)
                         if service.busy { ProgressView().controlSize(.small) }
                     }

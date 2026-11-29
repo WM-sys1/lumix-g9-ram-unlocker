@@ -10,15 +10,14 @@ APP="Lumix G9 RAM Unlocker.app"
 RESOURCE_DIR="$APP/Contents/Resources"
 BIN_DIR="$APP/Contents/MacOS"
 STUB="../payload/g9_loader_stub.bin"
+RAM_STUB="../payload/g9_ram_exec_stub.bin"
 PAYLOAD="../payload/PAYLOAD.BIN"
 TOOL="../cli/g9_ram_tool"
 
-if [ ! -x "$TOOL" ]; then
-    echo "Building g9_ram_tool via cli/Makefile..."
-    make -C ../cli
-fi
+echo "Building g9_ram_tool via cli/Makefile..."
+make -C ../cli
 
-for file in "$TOOL" "$STUB" "$PAYLOAD"; do
+for file in "$TOOL" "$STUB" "$RAM_STUB" "$PAYLOAD"; do
     if [ ! -f "$file" ]; then
         echo "Missing $file." >&2
         exit 1
@@ -37,7 +36,7 @@ mkdir -p "$RESOURCE_DIR" "$BIN_DIR"
 xcrun swiftc -disable-sandbox -swift-version 5 -O -target "${HOST_ARCH}-apple-macos13.0" \
     G9UnlockerApp.swift ContentView.swift G9Service.swift FocusStackMerger.swift CubeToVLTConverter.swift \
     -o "$BIN_DIR/LumixG9RAMUnlocker"
-cp "$TOOL" "$STUB" "$PAYLOAD" "$RESOURCE_DIR/"
+cp "$TOOL" "$STUB" "$RAM_STUB" "$PAYLOAD" "$RESOURCE_DIR/"
 chmod 755 "$RESOURCE_DIR/g9_ram_tool" "$BIN_DIR/LumixG9RAMUnlocker"
 
 # Bundle libusb inside the app so it runs standalone without Homebrew installed

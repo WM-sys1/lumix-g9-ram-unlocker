@@ -113,6 +113,20 @@ def main() -> None:
     OUT.write_bytes(payload)
     print(f"Built {OUT.name}: body={len(body)} bytes, total={len(payload)} bytes, CRC32=0x{crc:08x}")
 
+    ram_src = HERE / "ram_exec_stub.c"
+    if ram_src.exists():
+        ram_obj = HERE / "ram_exec_stub.o"
+        ram_out = HERE / "g9_ram_exec_stub.bin"
+        subprocess.run([
+            "clang", "-target", "armv7a-none-eabi", "-mthumb", "-mcpu=cortex-a7",
+            "-mfloat-abi=soft", "-Os", "-fno-builtin", "-fno-stack-protector",
+            "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffreestanding",
+            "-c", str(ram_src), "-o", str(ram_obj),
+        ], check=True)
+        stub_body = extract_and_link_elf(ram_obj, 0x06A70000)
+        ram_out.write_bytes(stub_body)
+        print(f"Built {ram_out.name}: {len(stub_body)} bytes")
+
 
 if __name__ == "__main__":
     main()
