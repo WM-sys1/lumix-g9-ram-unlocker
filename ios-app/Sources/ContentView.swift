@@ -444,6 +444,9 @@ struct ContentView: View {
     // MARK: - Bottom Cinema Control Dock (Bigger Thumb Targets + Liquid Glass)
     private var bottomDock: some View {
         HStack(spacing: 10) {
+            // Always-visible pinned G9 MOD button on the left
+            dockButton(.mod, value: cam.wifiHDLevel == 0 ? "G9" : (cam.wifiHDLevel == 1 ? "540p" : "720p"))
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     dockButton(.iso, value: LumixCameraClient.isoValues[cam.isoIndex].uppercased())
@@ -453,7 +456,6 @@ struct ContentView: View {
                     dockButton(.wb, value: cam.wbModeIndex == LumixCameraClient.wbModes.count - 1 ? "\(cam.kelvin)K" : LumixCameraClient.wbModes[cam.wbModeIndex].label)
                     dockButton(.style, value: LumixCameraClient.photoStyles[cam.styleIndex].label)
                     dockButton(.focus, value: LumixCameraClient.afAreas[cam.afAreaIndex].label)
-                    dockButton(.mod, value: cam.wifiHDLevel == 0 ? "G9" : (cam.wifiHDLevel == 1 ? "540p" : "720p"))
                 }
             }
 
