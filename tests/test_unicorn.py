@@ -54,6 +54,7 @@ m.mem_map(BASE, len(RAW))
 m.mem_write(BASE, RAW)
 m.mem_map(0x081A0000, 0x40000)
 m.mem_write(0x081A0000, RAW[0x06A3AA94 - BASE : 0x06A3AA94 - BASE + 0x34EE4])
+m.mem_map(0x08400000, 0x10000)
 m.mem_map(0x86A70000, 0x10000)
 m.mem_map(SCRATCH, 0x20000)
 
@@ -131,6 +132,9 @@ def on_api(m, addr, size, _):
         m.reg_write(arm.UC_ARM_REG_R0, 1)
     elif addr == 0x063F47A8:
         va_calls.append((r0, r1, r2))
+        m.mem_write(0x081C002D, bytes([1 if r1 else 0, r0 & 0xFF]))
+    elif addr == 0x064BFE20:
+        pass
     elif addr == 0x077C5FC0:
         # Reached real Netmw_set_wlv_accctrl body after our trampoline + original push.w {r4-r11, lr}
         name = bytes(m.mem_read(r0 + 0x77, 32)).split(b"\0")[0].decode("ascii", errors="replace")
@@ -145,7 +149,7 @@ def on_api(m, addr, size, _):
 
 for a in (0x063C7484, 0x063C665A, 0x063C604E, 0x063C6276, 0x063C6338, 0x063C6184,
           0x064168A4, 0x0641698E, 0x064F7942, 0x063F299C, 0x063F2486, 0x06418BB4,
-          0x064CAEA0, 0x063F47A8, 0x077C5FC0):
+          0x064CAEA0, 0x063F47A8, 0x064BFE20, 0x077C5FC0):
     m.hook_add(uc.UC_HOOK_CODE, on_api, begin=a, end=a)
 
 # 1. Initial loader + SCRIPT.TXT execution
@@ -312,6 +316,13 @@ assert lut_calls == [(1, 0x06A88010, len(vlt_sample))], f"lut_calls={lut_calls}"
 assert va_calls == [(1, 1, 1)], f"va_calls={va_calls}"
 assert struct.unpack("<H", m.mem_read(LUT_ALLMODE, 2))[0] == 0xE02F
 assert struct.unpack("<I", m.mem_read(0x06A88000, 4))[0] == 0  # consumed once!
-print("7. DIRECT-TO-RAM CUSTOM LUT INJECTION PASSED")
+assert bytes(m.mem_read(0x084034E4, 3)) == b"\x01\x01\x01"     # menu lut_id=1, lcd_en=1, hdmi_en=1
+# Simulate Photo Style switch clearing live ViewAssist -> next OSD frame self-heals immediately!
+va_calls.clear()
+m.mem_write(0x081C002D, b"\x00\x00")
+m.ctl_remove_cache(AVIO_FB_PUBLISH, AVIO_FB_PUBLISH + 8)
+flip_osd(611)
+assert va_calls == [(1, 1, 1)], f"self-heal va_calls={va_calls}"
+print("7. DIRECT-TO-RAM CUSTOM LUT INJECTION + PHOTO-STYLE PERSISTENCE PASSED")
 
 print("ALL OFFLINE CORTEX-A7 VERIFICATION TESTS PASSED!")

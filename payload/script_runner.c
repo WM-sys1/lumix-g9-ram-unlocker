@@ -23,6 +23,12 @@
 #define LUT_ALLMODE_ADDR 0x063f47f6u /* Photo Style View Assist guard: 0xe013 -> 0xe02f */
 #define SET_VLOG_VA_FN   0x063f47a8u /* set_vlog_view_assist(lut_id 0..4, lcd_en, hdmi_en) */
 #define AVIO_READ_LUT_FN 0x064caea0u /* AVIO_ReadLUTFile(slot 1..4, ram_addr, byte_size) */
+#define AVIO_WFM_MUTE_FN 0x064bfe20u /* AVIO_WfmForceMute(1=hide WFM, 0=restore WFM) */
+#define VA_STATE_LCD_EN  0x081c002du /* live LCD View Assist active byte (0/1) */
+#define VA_STATE_LCD_ID  0x081c002eu /* live LCD View Assist LUT slot (0..4) */
+#define VA_MENU_LUT_ID   0x084034e4u /* menu V-Log View Assist LUT slot (0..4) */
+#define VA_MENU_LCD_EN   0x084034e5u /* menu V-Log View Assist LCD enable (0/1) */
+#define VA_MENU_HDMI_EN  0x084034e6u /* menu V-Log View Assist HDMI enable (0/1) */
 #define RAM_LUT_HDR_ADDR 0x06a88000u /* [0]="RLUT", [1]=slot(1..4), [2]=len, +0x10=VLT ASCII */
 #define ACTIVE_SCREEN_ID 0x081b6218u
 #define OSD_FB0_PHYS     0x0c9d9800u
@@ -578,6 +584,9 @@ uint32_t payload_main(const g9_api_t *api) {
                 int ltc = 0;
                 safe_w16(LUT_ALLMODE_ADDR, 0xe013u, 0xe02fu, dc_clean, &ltc);
                 if (ltc) ic_inv();
+                *(volatile uint8_t *)VA_MENU_LUT_ID  = (uint8_t)slot;
+                *(volatile uint8_t *)VA_MENU_LCD_EN  = 1u;
+                *(volatile uint8_t *)VA_MENU_HDMI_EN = 1u;
                 set_va(slot, 1u, 1u);
                 os->lut_slot = slot + 1u;
                 ++ok_cnt;
@@ -610,11 +619,14 @@ static uint32_t btn_hook_c(uint32_t group, uint32_t key, uint32_t arg) {
     /* 1. Single-press WB (0x2D, works right from Live View!) or Fn5 (0x19) opens/closes Magic Menu */
     if (os->menu_enabled && key != 0u && key != 0xffu) {
         typedef void (*clear_latch_fn)(void);
+        typedef void (*wfm_mute_fn)(uint32_t);
         clear_latch_fn clear_latch = (clear_latch_fn)(0x064f7942u | 1u);
+        wfm_mute_fn    wfm_mute    = (wfm_mute_fn)(AVIO_WFM_MUTE_FN | 1u);
         if (!os->menu_open && key == os->combo_k1) {
             os->menu_open = 1u;
             os->menu_page = 0u;
             os->cursor = 0u;
+            wfm_mute(1u); /* hide hardware Waveform/Vectorscope plane while Magic Menu is open! */
             menu_redraw_both(0);
             clear_latch(); /* clears key + touch busy latches (0x081c2f60 / 0x08416238)! */
             return 1u;
@@ -631,15 +643,18 @@ static uint32_t btn_hook_c(uint32_t group, uint32_t key, uint32_t arg) {
             } else if (key == 0x03u) { /* Dial Left (0x03) */
                 menu_toggle_item(-1);
                 menu_redraw_both(os->menu_open == 0u ? 1 : 0);
+                if (os->menu_open == 0u) wfm_mute(0u);
             } else if (key == 0x04u || key == 0x07u || key == 0x3au) { /* Dial Right (0x04) / Center (0x07) */
                 menu_toggle_item(1);
                 menu_redraw_both(os->menu_open == 0u ? 1 : 0);
                 if (os->menu_open == 0u) {
+                    wfm_mute(0u);
                     volatile g9_remote_mbox_t *mb = (volatile g9_remote_mbox_t *)REMOTE_MBOX_ADDR;
                     mb->group = KEY_PRESS_GRP; mb->key = 0x0bu; mb->arg = 0u; mb->pending = 1u;
                 }
             } else if (key == os->combo_k1 || key == 0x2du || key == 0x24u || key == 0x0fu) { /* WB (0x2D/0x24) / Fn5 / Q.MENU closes */
                 os->menu_open = 0u;
+                wfm_mute(0u); /* restore Waveform/Vectorscope immediately on close! */
                 menu_redraw_both(1);
                 volatile g9_remote_mbox_t *mb = (volatile g9_remote_mbox_t *)REMOTE_MBOX_ADDR;
                 mb->group = KEY_PRESS_GRP; mb->key = 0x0bu; mb->arg = 0u; mb->pending = 1u;
@@ -854,6 +869,18 @@ static void osd_hook_c(const uint32_t *req) {
     if (mb->pending == 1u) {
         mb->pending = 0u;
         fsm_send(mb->group, mb->key, mb->arg);
+    }
+
+    /* Self-healing: keep selected Custom LUT locked ON across V-Log L & all Photo Style switches! */
+    if (os->lut_slot >= 1u && os->lut_slot <= 5u) {
+        uint8_t want_id = (uint8_t)(os->lut_slot - 1u);
+        if (*(volatile uint8_t *)VA_STATE_LCD_EN != 1u || *(volatile uint8_t *)VA_STATE_LCD_ID != want_id) {
+            typedef void (*set_va_fn)(uint32_t, uint32_t, uint32_t);
+            *(volatile uint8_t *)VA_MENU_LUT_ID  = want_id;
+            *(volatile uint8_t *)VA_MENU_LCD_EN  = 1u;
+            *(volatile uint8_t *)VA_MENU_HDMI_EN = 1u;
+            ((set_va_fn)(SET_VLOG_VA_FN | 1u))(want_id, 1u, 1u);
+        }
     }
 
     /* Self-healing: auto-install Wi-Fi Magic Menu bridge whenever postboot5.bin is loaded/reloaded! */
@@ -1452,12 +1479,18 @@ static void menu_toggle_item(int dir) {
                 if (ls < 0) ls = 5; if (ls > 5) ls = 0;
                 os->lut_slot = (uint32_t)ls;
                 if (ls == 0) {
+                    *(volatile uint8_t *)VA_MENU_LCD_EN  = 0u;
+                    *(volatile uint8_t *)VA_MENU_HDMI_EN = 0u;
                     set_va(0u, 0u, 0u);
                 } else {
-                    /* Ensure All-Mode View Assist RAM patch is active so LUT works in every Photo Style */
+                    /* Ensure All-Mode View Assist RAM patch + menu flags are active in every Photo Style (incl. V-Log L) */
+                    uint32_t lid = (uint32_t)(ls - 1);
                     safe_w16(LUT_ALLMODE_ADDR, 0xe013u, 0xe02fu, dc, &tc);
                     if (tc) ic();
-                    set_va((uint32_t)(ls - 1), 1u, 1u);
+                    *(volatile uint8_t *)VA_MENU_LUT_ID  = (uint8_t)lid;
+                    *(volatile uint8_t *)VA_MENU_LCD_EN  = 1u;
+                    *(volatile uint8_t *)VA_MENU_HDMI_EN = 1u;
+                    set_va(lid, 1u, 1u);
                 }
                 break;
             }
