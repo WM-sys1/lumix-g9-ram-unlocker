@@ -7,6 +7,7 @@ on:
       - 'cli/g9_ram_tool.c'
       - 'payload/PAYLOAD.BIN'
       - 'payload/g9_loader_stub.bin'
+      - 'payload/g9_ram_exec_stub.bin'
       - 'windows-app/**'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
@@ -57,6 +58,7 @@ jobs:
           Copy-Item cli/g9_ram_tool.exe dist/Lumix-G9-RAM-Unlocker-Windows/
           Copy-Item cli/libusb-1.0.dll dist/Lumix-G9-RAM-Unlocker-Windows/
           Copy-Item payload/g9_loader_stub.bin dist/Lumix-G9-RAM-Unlocker-Windows/
+          Copy-Item payload/g9_ram_exec_stub.bin dist/Lumix-G9-RAM-Unlocker-Windows/
           Copy-Item payload/PAYLOAD.BIN dist/Lumix-G9-RAM-Unlocker-Windows/
 
           Compress-Archive -Path dist/Lumix-G9-RAM-Unlocker-Windows -DestinationPath Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64.zip -Force

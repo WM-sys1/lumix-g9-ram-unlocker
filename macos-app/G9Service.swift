@@ -190,6 +190,79 @@ final class G9Service: ObservableObject {
         }
     }
 
+    /// Direct-to-RAM Custom LUT Injection: uploads .VLT to 0x06A88000 ("RLUT") and activates live on LCD/EVF/HDMI!
+    func sendLutToRam(vltText: String, commands: [String]) {
+        guard connected, !busy else { return }
+        busy = true
+        message = nil
+        let scriptText = commands.joined(separator: "\n") + "\n"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let tool = try Self.resource("g9_ram_tool")
+                let tmpDir = FileManager.default.temporaryDirectory
+                let lutTmp = tmpDir.appendingPathComponent("g9_ram_lut.bin")
+
+                // Build [0x06A88000..]: "RLUT" (4B) + slot=1 (4B) + len (4B) + pad(4B) + VLT ASCII + NUL
+                let vltBytes = Data(vltText.utf8)
+                var lutBlob = Data(capacity: 16 + vltBytes.count + 4)
+                var rMagic: UInt32 = 0x524c5554 // "RLUT"
+                var slot: UInt32 = 1
+                var vlen = UInt32(vltBytes.count)
+                var pad: UInt32 = 0
+                lutBlob.append(Data(bytes: &rMagic, count: 4))
+                lutBlob.append(Data(bytes: &slot, count: 4))
+                lutBlob.append(Data(bytes: &vlen, count: 4))
+                lutBlob.append(Data(bytes: &pad, count: 4))
+                lutBlob.append(vltBytes)
+                lutBlob.append(0)
+                try lutBlob.write(to: lutTmp, options: .atomic)
+
+                // If payload isn't resident yet, upload it too
+                let stOut = try self?.run(tool, ["read32", "0x06a70f00"]) ?? ""
+                let stVal = (try? Self.parse(stOut, address: 0x06a70f00)) ?? 0
+                if stVal != 0x69000007 {
+                    let ramStub = try Self.resource("g9_ram_exec_stub.bin")
+                    let payloadRaw = try Data(contentsOf: try Self.resource("PAYLOAD.BIN"))
+                    let bodyTmp = tmpDir.appendingPathComponent("g9_payload_body.bin")
+                    let scriptTmp = tmpDir.appendingPathComponent("g9_ram_script.bin")
+                    try payloadRaw.subdata(in: 16..<payloadRaw.count).write(to: bodyTmp, options: .atomic)
+
+                    let sBytes = Data(scriptText.utf8)
+                    var sBlob = Data(capacity: 32 + sBytes.count + 4)
+                    var sMagic: UInt32 = 0x52414d53
+                    var sLen = UInt32(sBytes.count)
+                    sBlob.append(Data(bytes: &sMagic, count: 4))
+                    sBlob.append(Data(bytes: &sLen, count: 4))
+                    sBlob.append(Data(count: 24))
+                    sBlob.append(sBytes)
+                    sBlob.append(0)
+                    try sBlob.write(to: scriptTmp, options: .atomic)
+
+                    _ = try self?.run(tool, ["loadbin", "0x06a70000", ramStub.path])
+                    _ = try self?.run(tool, ["loadbin", "0x06a71000", bodyTmp.path])
+                    _ = try self?.run(tool, ["loadbin", "0x06a7ffe0", scriptTmp.path])
+                    try? FileManager.default.removeItem(at: bodyTmp)
+                    try? FileManager.default.removeItem(at: scriptTmp)
+                }
+
+                self?.appendFromBackground("Uploading LUT (\(vltBytes.count) B) to 0x06A88000...")
+                _ = try self?.run(tool, ["loadbin", "0x06a88000", lutTmp.path])
+                try? FileManager.default.removeItem(at: lutTmp)
+
+                let read = try self?.run(tool, ["read32", "0x06418bb0"]) ?? ""
+                let cur = try Self.parse(read, address: 0x06418bb0)
+                guard cur == 0x0004b570 || cur == 0xb646f257 else {
+                    throw G9Error.commandFailed(String(format: "Unsafe AVIO_FB_PUBLISH word 0x%08x", cur))
+                }
+                _ = try self?.run(tool, ["write32", "0x06418bb0", String(format: "0x%08x", cur), "0xb226f257"])
+                self?.appendFromBackground("Custom LUT applied live to G9 Hardware Slot 1!")
+                DispatchQueue.main.async { [weak self] in self?.injectionDone = true; self?.busy = false }
+            } catch {
+                self?.fail(error)
+            }
+        }
+    }
+
     func checkStatus() {
         guard connected, !busy else { return }
         busy = true

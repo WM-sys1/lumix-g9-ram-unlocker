@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,6 +20,9 @@ public partial class MainWindow : Window
     private List<DriveInfo> _drives = new();
     private List<string> _stackFiles = new();
     private string? _lastMergedPath;
+    private string? _rawLutText;
+    private string _rawLutName = "";
+    private string? _vlt17Text;
     private bool _polling;
 
     public MainWindow()
@@ -56,10 +60,15 @@ public partial class MainWindow : Window
         try
         {
             bool connected = await _service.IsG9ConnectedAsync();
-            UsbStatusText.Text = connected
-                ? "DC-G9 Connected (Service USB 04DA:2370)"
-                : "Waiting for DC-G9 in Service Mode...";
-            UsbStatusText.Foreground = new SolidColorBrush(connected ? Color.FromRgb(5, 150, 105) : Color.FromRgb(107, 114, 128));
+            UsbStatusText.Text = connected ? "Connected" : "Waiting for USB";
+            UsbStatusText.Foreground = new SolidColorBrush(connected ? Color.FromRgb(239, 239, 239) : Color.FromRgb(146, 146, 146));
+            UsbDot.Fill = new SolidColorBrush(connected ? Color.FromRgb(52, 199, 89) : Color.FromRgb(106, 106, 106));
+            GuideCard.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
+            if (connected && HeroTitle.Text == "Unlock your Lumix DC-G9")
+            {
+                HeroTitle.Text = "DC-G9 Ready";
+                HeroSub.Text = "Click Unlock G9 Now to upload directly to RAM and activate automatically.";
+            }
         }
         finally
         {
@@ -73,6 +82,7 @@ public partial class MainWindow : Window
         if (ChkVlog.IsChecked == true) cmds.Add("vlog on");
         if (ChkNoLimit.IsChecked == true) cmds.Add("nolimit on");
         if (ChkHevcVlog.IsChecked == true) cmds.Add("hevc_vlog on");
+        if (ChkLutAll.IsChecked == true) cmds.Add("lut_all on");
         if (ChkAlli4k30.IsChecked == true) cmds.Add("alli_4k30 on");
         if (ChkAlli4k24.IsChecked == true) cmds.Add("alli_4k24 on");
         if (ChkAlliFhd60.IsChecked == true) cmds.Add("alli_fhd60 on");
@@ -98,23 +108,55 @@ public partial class MainWindow : Window
         return cmds;
     }
 
+    private void SetBusy(bool busy)
+    {
+        BtnAutoRun.IsEnabled = !busy;
+        BtnInject.IsEnabled = !busy;
+        BtnStatus.IsEnabled = !busy;
+        BtnSendLutRam.IsEnabled = !busy && _rawLutText != null;
+    }
+
     private void OnRefreshDrivesClick(object sender, RoutedEventArgs e) => RefreshDrives();
 
     private void OnShowHelpClick(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(
             "Original DC-G9 Service USB Mode (Windows):\n\n" +
-            "1. Insert SD card in Slot 1. Set Mode Dial to P and Drive Dial to Single.\n" +
+            "1. Set Mode Dial to P and Drive Dial to Single.\n" +
             "2. Hold Playback + AF/AE LOCK while switching the camera ON.\n" +
             "3. Plug the USB cable into your PC.\n\n" +
             "One-Time Windows Driver Setup (WinUSB):\n" +
             "• Download Zadig (https://zadig.akeo.ie).\n" +
             "• Options -> List All Devices -> select 'DC-G9' (USB ID 04DA 2370).\n" +
             "• Select 'WinUSB' as the target driver and click Install/Replace Driver.\n\n" +
-            "Power the camera OFF anytime to leave Service Mode and restore stock firmware.",
+            "Power the camera OFF anytime to restore 100% stock firmware.",
             "DC-G9 Service Mode & WinUSB Help",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
+    }
+
+    private async void OnAutoRunClick(object sender, RoutedEventArgs e)
+    {
+        ErrorText.Text = "";
+        InjectResultText.Text = "";
+        SetBusy(true);
+        try
+        {
+            await _service.InjectRamOnlyAsync(BuildCommands());
+            HeroTitle.Text = "DC-G9 Unlocked";
+            HeroSub.Text = "Unplug USB and start shooting. Press WB in Live View for the 2-Page Magic Menu.";
+            UsbDot.Fill = new SolidColorBrush(Color.FromRgb(200, 35, 51));
+            UsbStatusText.Text = "Unlocked";
+            InjectResultText.Text = "Auto-Activated! Unplug USB and press WB in Live View to open the 2-Page Magic Menu.";
+        }
+        catch (Exception ex)
+        {
+            ErrorText.Text = ex.Message;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
     }
 
     private void OnWriteCardClick(object sender, RoutedEventArgs e)
@@ -141,12 +183,11 @@ public partial class MainWindow : Window
     {
         ErrorText.Text = "";
         InjectResultText.Text = "";
-        BtnInject.IsEnabled = false;
-        BtnStatus.IsEnabled = false;
+        SetBusy(true);
         try
         {
             await _service.InjectAsync();
-            InjectResultText.Text = "Done! On your G9, open Menu -> Setup -> Activate -> Import Activation Code -> Yes (an error popup is normal). Then press WB in Live View!";
+            InjectResultText.Text = "SD Stub loaded! On your G9, open Menu -> Setup -> Activate -> Import Activation Code -> Yes (an error popup is normal).";
         }
         catch (Exception ex)
         {
@@ -154,16 +195,14 @@ public partial class MainWindow : Window
         }
         finally
         {
-            BtnInject.IsEnabled = true;
-            BtnStatus.IsEnabled = true;
+            SetBusy(false);
         }
     }
 
     private async void OnCheckStatusClick(object sender, RoutedEventArgs e)
     {
         ErrorText.Text = "";
-        BtnInject.IsEnabled = false;
-        BtnStatus.IsEnabled = false;
+        SetBusy(true);
         try
         {
             var st = await _service.CheckStatusAsync();
@@ -175,11 +214,100 @@ public partial class MainWindow : Window
         }
         finally
         {
-            BtnInject.IsEnabled = true;
-            BtnStatus.IsEnabled = true;
+            SetBusy(false);
         }
     }
 
+    // --- Custom LUT (.cube / .VLT) + Direct-to-RAM ---
+    private void OnPickLutClick(object sender, RoutedEventArgs e)
+    {
+        ErrorText.Text = "";
+        var dlg = new OpenFileDialog
+        {
+            Title = "Select .cube or .VLT LUT File",
+            Filter = "LUT Files|*.cube;*.vlt;*.txt|All Files|*.*"
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            _rawLutText = File.ReadAllText(dlg.FileName);
+            _rawLutName = Path.GetFileName(dlg.FileName);
+            VltNameBox.Text = Path.GetFileNameWithoutExtension(CubeToVltConverter.SanitizeFileName(Path.GetFileNameWithoutExtension(_rawLutName)));
+            var (vlt17, info) = CubeToVltConverter.Convert(_rawLutText, _rawLutName, 17);
+            _vlt17Text = vlt17;
+            LutStatusText.Text = $"Ready: {info}";
+            BtnSendLutRam.IsEnabled = true;
+            BtnSaveVlt.IsEnabled = true;
+            BtnWriteVltSd.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            _rawLutText = null;
+            _vlt17Text = null;
+            LutStatusText.Text = "";
+            ErrorText.Text = ex.Message;
+            BtnSendLutRam.IsEnabled = false;
+            BtnSaveVlt.IsEnabled = false;
+            BtnWriteVltSd.IsEnabled = false;
+        }
+    }
+
+    private async void OnSendLutRamClick(object sender, RoutedEventArgs e)
+    {
+        if (_rawLutText == null) return;
+        ErrorText.Text = "";
+        InjectResultText.Text = "";
+        SetBusy(true);
+        try
+        {
+            int targetN = ((LutSizeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "17") ? 17 : 9;
+            var (vlt, info) = CubeToVltConverter.Convert(_rawLutText, _rawLutName, targetN);
+            await _service.SendLutToRamAsync(vlt, BuildCommands());
+            LutStatusText.Text = $"Live on G9! ({info} -> Slot 1)";
+            InjectResultText.Text = $"Custom LUT ({_rawLutName}) is now LIVE on your G9 LCD/EVF/HDMI in all Photo Styles!";
+        }
+        catch (Exception ex)
+        {
+            ErrorText.Text = ex.Message;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private void OnSaveVltClick(object sender, RoutedEventArgs e)
+    {
+        if (_vlt17Text == null) return;
+        var dlg = new SaveFileDialog
+        {
+            Title = "Save Panasonic .VLT File",
+            FileName = CubeToVltConverter.SanitizeFileName(VltNameBox.Text),
+            Filter = "Panasonic VLT|*.VLT"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            File.WriteAllText(dlg.FileName, _vlt17Text, Encoding.ASCII);
+            LutStatusText.Text = $"Saved {Path.GetFileName(dlg.FileName)}";
+        }
+    }
+
+    private void OnWriteVltSdClick(object sender, RoutedEventArgs e)
+    {
+        if (_vlt17Text == null) return;
+        ErrorText.Text = "";
+        if (DriveCombo.SelectedIndex < 0 || DriveCombo.SelectedIndex >= _drives.Count)
+        {
+            ErrorText.Text = "Select an SD card in 'SD Card Kit' first.";
+            return;
+        }
+        var fname = CubeToVltConverter.SanitizeFileName(VltNameBox.Text);
+        var dest = Path.Combine(_drives[DriveCombo.SelectedIndex].RootDirectory.FullName, fname);
+        File.WriteAllText(dest, _vlt17Text, Encoding.ASCII);
+        LutStatusText.Text = $"Wrote {fname} to {_drives[DriveCombo.SelectedIndex].Name}";
+    }
+
+    // --- Focus Stack Merger ---
     private void OnPickPhotosClick(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog
@@ -201,7 +329,7 @@ public partial class MainWindow : Window
         ErrorText.Text = "";
         if (DriveCombo.SelectedIndex < 0 || DriveCombo.SelectedIndex >= _drives.Count)
         {
-            ErrorText.Text = "Select a mounted SD card in Section 1 first.";
+            ErrorText.Text = "Select a mounted SD card in 'SD Card Kit' first.";
             return;
         }
         _stackFiles = FocusStackEngine.FindLatestOnSdCard(_drives[DriveCombo.SelectedIndex].RootDirectory.FullName);
@@ -209,7 +337,7 @@ public partial class MainWindow : Window
         BtnMergeStack.IsEnabled = _stackFiles.Count >= 2;
         BtnRevealOutput.Visibility = Visibility.Collapsed;
         if (_stackFiles.Count < 2)
-            ErrorText.Text = "Found fewer than 2 recent photos on SD card. Use 'Choose Photos...' to select manually.";
+            ErrorText.Text = "Found fewer than 2 recent photos on SD card. Use 'Choose Photos…' instead.";
     }
 
     private async void OnMergeStackClick(object sender, RoutedEventArgs e)

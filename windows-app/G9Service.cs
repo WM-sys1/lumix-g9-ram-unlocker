@@ -82,6 +82,105 @@ public sealed class G9Service
         }
     }
 
+    public async Task InjectRamOnlyAsync(IReadOnlyList<string> commands)
+    {
+        var tool = ResourcePath("g9_ram_tool.exe");
+        var ramStub = ResourcePath("g9_ram_exec_stub.bin");
+        var payloadRaw = await File.ReadAllBytesAsync(ResourcePath("PAYLOAD.BIN"));
+        if (payloadRaw.Length <= 16) throw new InvalidOperationException("Invalid PAYLOAD.BIN");
+
+        var bodyTmp = Path.Combine(Path.GetTempPath(), "g9_payload_body.bin");
+        var scriptTmp = Path.Combine(Path.GetTempPath(), "g9_ram_script.bin");
+        try
+        {
+            await File.WriteAllBytesAsync(bodyTmp, payloadRaw.Skip(16).ToArray());
+            var sBytes = Encoding.UTF8.GetBytes(string.Join("\n", commands) + "\n");
+            var sBlob = new byte[32 + sBytes.Length + 1];
+            BitConverter.GetBytes(0x52414d53u).CopyTo(sBlob, 0); // "RAMS"
+            BitConverter.GetBytes((uint)sBytes.Length).CopyTo(sBlob, 4);
+            Buffer.BlockCopy(sBytes, 0, sBlob, 32, sBytes.Length);
+            await File.WriteAllBytesAsync(scriptTmp, sBlob);
+
+            await RunToolAsync(tool, $"loadbin 0x06a70000 \"{ramStub}\"");
+            await RunToolAsync(tool, $"loadbin 0x06a71000 \"{bodyTmp}\"");
+            await RunToolAsync(tool, $"loadbin 0x06a7ffe0 \"{scriptTmp}\"");
+
+            var read = await RunToolAsync(tool, "read32 0x06418bb0");
+            var cur = ParseWord(read, 0x06418bb0u);
+            if (cur != 0x0004b570u && cur != 0xb646f257u)
+                throw new InvalidOperationException($"Unsafe AVIO_FB_PUBLISH word 0x{cur:x8}.");
+            await RunToolAsync(tool, $"write32 0x06418bb0 0x{cur:x8} 0xb226f257");
+            Log("1-shot Auto-Run triggered on AVIO_FB_PUBLISH!");
+        }
+        finally
+        {
+            try { if (File.Exists(bodyTmp)) File.Delete(bodyTmp); } catch { }
+            try { if (File.Exists(scriptTmp)) File.Delete(scriptTmp); } catch { }
+        }
+    }
+
+    public async Task SendLutToRamAsync(string vltText, IReadOnlyList<string> commands)
+    {
+        var tool = ResourcePath("g9_ram_tool.exe");
+        var lutTmp = Path.Combine(Path.GetTempPath(), "g9_ram_lut.bin");
+        try
+        {
+            var vBytes = Encoding.ASCII.GetBytes(vltText);
+            var lutBlob = new byte[16 + vBytes.Length + 1];
+            BitConverter.GetBytes(0x524c5554u).CopyTo(lutBlob, 0); // "RLUT"
+            BitConverter.GetBytes(1u).CopyTo(lutBlob, 4);          // Slot 1
+            BitConverter.GetBytes((uint)vBytes.Length).CopyTo(lutBlob, 8);
+            Buffer.BlockCopy(vBytes, 0, lutBlob, 16, vBytes.Length);
+            await File.WriteAllBytesAsync(lutTmp, lutBlob);
+
+            uint curState = 0;
+            try
+            {
+                var stOut = await RunToolAsync(tool, "read32 0x06a70f00");
+                curState = ParseWord(stOut, 0x06a70f00u);
+            }
+            catch { }
+
+            if (curState != 0x69000007u)
+            {
+                var ramStub = ResourcePath("g9_ram_exec_stub.bin");
+                var payloadRaw = await File.ReadAllBytesAsync(ResourcePath("PAYLOAD.BIN"));
+                var bodyTmp = Path.Combine(Path.GetTempPath(), "g9_payload_body.bin");
+                var scriptTmp = Path.Combine(Path.GetTempPath(), "g9_ram_script.bin");
+                try
+                {
+                    await File.WriteAllBytesAsync(bodyTmp, payloadRaw.Skip(16).ToArray());
+                    var sBytes = Encoding.UTF8.GetBytes(string.Join("\n", commands) + "\n");
+                    var sBlob = new byte[32 + sBytes.Length + 1];
+                    BitConverter.GetBytes(0x52414d53u).CopyTo(sBlob, 0);
+                    BitConverter.GetBytes((uint)sBytes.Length).CopyTo(sBlob, 4);
+                    Buffer.BlockCopy(sBytes, 0, sBlob, 32, sBytes.Length);
+                    await File.WriteAllBytesAsync(scriptTmp, sBlob);
+                    await RunToolAsync(tool, $"loadbin 0x06a70000 \"{ramStub}\"");
+                    await RunToolAsync(tool, $"loadbin 0x06a71000 \"{bodyTmp}\"");
+                    await RunToolAsync(tool, $"loadbin 0x06a7ffe0 \"{scriptTmp}\"");
+                }
+                finally
+                {
+                    try { if (File.Exists(bodyTmp)) File.Delete(bodyTmp); } catch { }
+                    try { if (File.Exists(scriptTmp)) File.Delete(scriptTmp); } catch { }
+                }
+            }
+
+            await RunToolAsync(tool, $"loadbin 0x06a88000 \"{lutTmp}\"");
+            var read = await RunToolAsync(tool, "read32 0x06418bb0");
+            var cur = ParseWord(read, 0x06418bb0u);
+            if (cur != 0x0004b570u && cur != 0xb646f257u)
+                throw new InvalidOperationException($"Unsafe AVIO_FB_PUBLISH word 0x{cur:x8}.");
+            await RunToolAsync(tool, $"write32 0x06418bb0 0x{cur:x8} 0xb226f257");
+            Log("Custom LUT applied live to G9 Hardware Slot 1!");
+        }
+        finally
+        {
+            try { if (File.Exists(lutTmp)) File.Delete(lutTmp); } catch { }
+        }
+    }
+
     public async Task<CameraStatus> CheckStatusAsync()
     {
         var tool = ResourcePath("g9_ram_tool.exe");

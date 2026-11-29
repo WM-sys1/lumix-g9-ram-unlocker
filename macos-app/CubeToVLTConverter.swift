@@ -8,13 +8,20 @@ import simd
 final class CubeToVLTConverter: ObservableObject {
     @Published var sourceURL: URL?
     @Published var outputName: String = "CUSTOM01"
+    @Published var ramGridSize: Int = 9 // 9 = Fast (~5s), 17 = Full (~30s)
     @Published var statusText: String = ""
     @Published var errorMessage: String?
     @Published var lastSavedURL: URL?
 
+    private var rawSourceText: String?
     private var convertedVLTText: String?
 
     var isReady: Bool { convertedVLTText != nil }
+
+    func ramVLTText() -> String? {
+        guard let raw = rawSourceText, let url = sourceURL else { return nil }
+        return try? Self.convert(cubeText: raw, sourceName: url.lastPathComponent, targetSize: ramGridSize).0
+    }
 
     var sanitizedFileName: String {
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
@@ -40,20 +47,26 @@ final class CubeToVLTConverter: ObservableObject {
         errorMessage = nil
         lastSavedURL = nil
         do {
-            guard let text = try? String(contentsOf: url, encoding: .utf8)
-                    ?? (try? String(contentsOf: url, encoding: .ascii)) else {
+            let text: String
+            if let u = try? String(contentsOf: url, encoding: .utf8) {
+                text = u
+            } else if let a = try? String(contentsOf: url, encoding: .ascii) {
+                text = a
+            } else {
                 throw NSError(domain: "CubeToVLT", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not read file as text."])
             }
             let stem = url.deletingPathExtension().lastPathComponent
             let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
             let clean = String(stem.uppercased().unicodeScalars.filter { allowed.contains($0) }).prefix(8)
             outputName = clean.isEmpty ? "CUSTOM01" : String(clean)
-            let (vlt, info) = try Self.convert(cubeText: text, sourceName: url.lastPathComponent)
+            let (vlt, info) = try Self.convert(cubeText: text, sourceName: url.lastPathComponent, targetSize: 17)
             sourceURL = url
+            rawSourceText = text
             convertedVLTText = vlt
             statusText = "Ready: \(info)"
         } catch {
             sourceURL = nil
+            rawSourceText = nil
             convertedVLTText = nil
             statusText = ""
             errorMessage = error.localizedDescription
@@ -90,7 +103,7 @@ final class CubeToVLTConverter: ObservableObject {
         }
     }
 
-    static func convert(cubeText: String, sourceName: String) throws -> (String, String) {
+    static func convert(cubeText: String, sourceName: String, targetSize: Int = 17) throws -> (String, String) {
         var size3D = 0
         var size1D = 0
         var dMin = SIMD3<Float>(0, 0, 0)
@@ -118,30 +131,37 @@ final class CubeToVLTConverter: ObservableObject {
             }
         }
 
+        if let first = entries.first, (first.x > 1.5 || first.y > 1.5 || first.z > 1.5 || sourceName.lowercased().hasSuffix(".vlt")) {
+            let scale: Float = 1.0 / 4095.0
+            for i in entries.indices { entries[i] *= scale }
+        }
+
+        let nOut = (targetSize == 9) ? 9 : 17
+        let denom = Float(nOut - 1)
         var lines: [String] = []
-        lines.reserveCapacity(4920)
+        lines.reserveCapacity(nOut * nOut * nOut + 8)
 
         if size3D == 0 && size1D > 1 && entries.count >= size1D {
             lines.append("#Panasonic VLT File")
             lines.append("#Converted from \(sourceName) (1D \(size1D))")
-            lines.append("LUT_3D_SIZE 17")
+            lines.append("LUT_3D_SIZE \(nOut)")
             func sample1D(_ v: Float, _ ch: Int) -> Int {
                 let pos = max(0, min(Float(size1D - 1), v * Float(size1D - 1)))
                 let i0 = Int(pos), i1 = min(size1D - 1, i0 + 1), t = pos - Float(i0)
                 let val = entries[i0][ch] + (entries[i1][ch] - entries[i0][ch]) * t
                 return max(0, min(4095, Int((val * 4095.0).rounded())))
             }
-            for bi in 0..<17 {
-                let bo = sample1D(Float(bi) / 16.0, 2)
-                for gi in 0..<17 {
-                    let go = sample1D(Float(gi) / 16.0, 1)
-                    for ri in 0..<17 {
-                        let ro = sample1D(Float(ri) / 16.0, 0)
+            for bi in 0..<nOut {
+                let bo = sample1D(Float(bi) / denom, 2)
+                for gi in 0..<nOut {
+                    let go = sample1D(Float(gi) / denom, 1)
+                    for ri in 0..<nOut {
+                        let ro = sample1D(Float(ri) / denom, 0)
                         lines.append("\(ro) \(go) \(bo)")
                     }
                 }
             }
-            return (lines.joined(separator: "\r\n") + "\r\n", "1D (\(size1D)) → 17×17×17 .VLT")
+            return (lines.joined(separator: "\r\n") + "\r\n", "1D (\(size1D)) → \(nOut)×\(nOut)×\(nOut) .VLT")
         }
 
         if size3D == 0 {
@@ -150,7 +170,7 @@ final class CubeToVLTConverter: ObservableObject {
         }
         guard size3D >= 2 && size3D <= 65 && entries.count >= size3D * size3D * size3D else {
             throw NSError(domain: "CubeToVLT", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "Invalid .cube LUT (size=\(size3D), entries=\(entries.count))."
+                NSLocalizedDescriptionKey: "Invalid LUT (size=\(size3D), entries=\(entries.count))."
             ])
         }
 
@@ -177,11 +197,11 @@ final class CubeToVLTConverter: ObservableObject {
 
         lines.append("#Panasonic VLT File")
         lines.append("#Converted from \(sourceName) (\(size3D)x\(size3D)x\(size3D))")
-        lines.append("LUT_3D_SIZE 17")
-        for bi in 0..<17 {
-            for gi in 0..<17 {
-                for ri in 0..<17 {
-                    let c = trilinear(Float(ri) / 16.0, Float(gi) / 16.0, Float(bi) / 16.0)
+        lines.append("LUT_3D_SIZE \(nOut)")
+        for bi in 0..<nOut {
+            for gi in 0..<nOut {
+                for ri in 0..<nOut {
+                    let c = trilinear(Float(ri) / denom, Float(gi) / denom, Float(bi) / denom)
                     let ro = max(0, min(4095, Int((c.x * 4095.0).rounded())))
                     let go = max(0, min(4095, Int((c.y * 4095.0).rounded())))
                     let bo = max(0, min(4095, Int((c.z * 4095.0).rounded())))
@@ -189,6 +209,6 @@ final class CubeToVLTConverter: ObservableObject {
                 }
             }
         }
-        return (lines.joined(separator: "\r\n") + "\r\n", "\(size3D)×\(size3D)×\(size3D) .cube → 17×17×17 .VLT")
+        return (lines.joined(separator: "\r\n") + "\r\n", "\(size3D)×\(size3D)×\(size3D) → \(nOut)×\(nOut)×\(nOut) .VLT")
     }
 }

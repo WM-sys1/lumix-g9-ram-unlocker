@@ -1,141 +1,203 @@
 <Window x:Class="LumixG9RAMUnlocker.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Lumix G9 RAM Unlocker" Height="780" Width="760" MinWidth="680" MinHeight="600"
-        Background="#F4F6F9" WindowStartupLocation="CenterScreen">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="20">
-            <!-- Header -->
-            <TextBlock Text="Lumix G9 RAM Unlocker (Windows)" FontSize="22" FontWeight="Bold" Foreground="#111827"/>
-            <TextBlock Text="100% volatile RAM-only — powering the camera OFF restores stock firmware. Never flashes NAND/EEPROM."
-                       FontSize="12.5" Foreground="#374151" Margin="0,4,0,10" TextWrapping="Wrap"/>
+        Title="G9 Unlocker" Height="760" Width="500" MinWidth="460" MinHeight="640"
+        Background="#0E0E0E" Foreground="#C4C4C4" WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#C4C4C4"/>
+            <Setter Property="Margin" Value="0,3"/>
+            <Setter Property="FontSize" Value="12.5"/>
+        </Style>
+        <Style TargetType="Expander">
+            <Setter Property="Foreground" Value="#EFEFEF"/>
+            <Setter Property="Background" Value="#151515"/>
+            <Setter Property="BorderBrush" Value="#2A2A2A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#1C1C1C"/>
+            <Setter Property="Foreground" Value="#EFEFEF"/>
+            <Setter Property="BorderBrush" Value="#2A2A2A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Resources>
 
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
-                <TextBlock x:Name="UsbStatusText" Text="Waiting for DC-G9 in Service Mode..."
-                           FontWeight="SemiBold" Foreground="#6B7280" VerticalAlignment="Center"/>
-                <Button Content="? Service Mode &amp; WinUSB Help" Margin="14,0,0,0" Click="OnShowHelpClick"/>
+    <DockPanel>
+        <!-- Top Hardware-Instrument Header -->
+        <Border DockPanel.Dock="Top" Background="#1C1C1C" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1" Padding="20,14">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="G9 Unlocker" FontSize="17" FontWeight="SemiBold" Foreground="#EFEFEF"/>
+                    <TextBlock Text="v2.7" FontSize="11.5" FontFamily="Consolas" Foreground="#929292" Margin="8,4,0,0"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Ellipse x:Name="UsbDot" Width="8" Height="8" Fill="#6A6A6A" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="UsbStatusText" Text="Waiting for USB" FontSize="12.5" Foreground="#929292"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="20,18,20,24">
+                <!-- Hero -->
+                <StackPanel HorizontalAlignment="Center" Margin="0,4,0,16">
+                    <Border Width="58" Height="38" CornerRadius="10" BorderBrush="#C4C4C4" BorderThickness="2" Margin="0,0,0,12">
+                        <Grid>
+                            <Ellipse Width="18" Height="18" Stroke="#EFEFEF" StrokeThickness="2"/>
+                            <Ellipse Width="6" Height="6" Fill="#C82333" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,6,0"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="HeroTitle" Text="Unlock your Lumix DC-G9" FontSize="20" FontWeight="SemiBold" Foreground="#EFEFEF" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="HeroSub" Text="100% volatile RAM-only · Zero SD card needed · Zero camera menus · Power off to restore stock."
+                               FontSize="12" Foreground="#929292" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="360" Margin="0,6,0,10"/>
+                    <WrapPanel HorizontalAlignment="Center">
+                        <Border Background="#151515" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="12" Padding="9,3" Margin="3"><TextBlock Text="V-Log L" FontSize="10.5" Foreground="#C4C4C4"/></Border>
+                        <Border Background="#151515" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="12" Padding="9,3" Margin="3"><TextBlock Text="Unlimited Rec" FontSize="10.5" Foreground="#C4C4C4"/></Border>
+                        <Border Background="#151515" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="12" Padding="9,3" Margin="3"><TextBlock Text="400M ALL-I" FontSize="10.5" Foreground="#C4C4C4"/></Border>
+                        <Border Background="#151515" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="12" Padding="9,3" Margin="3"><TextBlock Text="All-Mode LUT" FontSize="10.5" Foreground="#C4C4C4"/></Border>
+                        <Border Background="#151515" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="12" Padding="9,3" Margin="3"><TextBlock Text="Magic Menu" FontSize="10.5" Foreground="#C4C4C4"/></Border>
+                    </WrapPanel>
+                </StackPanel>
+
+                <!-- 3-Step Guide Card -->
+                <Border x:Name="GuideCard" Background="#151515" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="1. Boot into Service Mode" FontSize="13.5" FontWeight="SemiBold" Foreground="#EFEFEF"/>
+                        <TextBlock Text="Mode Dial P, Drive Single. Hold Playback + AF/AE LOCK while turning the G9 ON." FontSize="12" Foreground="#929292" TextWrapping="Wrap" Margin="0,2,0,10"/>
+                        <TextBlock Text="2. Connect USB (WinUSB via Zadig once)" FontSize="13.5" FontWeight="SemiBold" Foreground="#EFEFEF"/>
+                        <TextBlock Text="Plug in USB-C — the status dot above turns green automatically." FontSize="12" Foreground="#929292" TextWrapping="Wrap" Margin="0,2,0,10"/>
+                        <TextBlock Text="3. 1-Click Auto-Run" FontSize="13.5" FontWeight="SemiBold" Foreground="#EFEFEF"/>
+                        <TextBlock Text="Uploads directly to RAM (~12s) and activates automatically. Just unplug and shoot." FontSize="12" Foreground="#929292" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Primary Actions -->
+                <Button x:Name="BtnAutoRun" Content="Unlock G9 Now (Auto-Run · ~12s)" Background="#C82333" BorderBrush="#C82333" Foreground="White"
+                        FontSize="14" FontWeight="SemiBold" Padding="14,12" Margin="0,0,0,8" Click="OnAutoRunClick"/>
+                <UniformGrid Columns="3" Margin="0,0,0,12">
+                    <Button x:Name="BtnInject" Content="SD Mode (3s)" Margin="0,0,6,0" Click="OnInjectClick"/>
+                    <Button x:Name="BtnStatus" Content="Check Status" Margin="3,0,3,0" Click="OnCheckStatusClick"/>
+                    <Button Content="WinUSB Help" Margin="6,0,0,0" Click="OnShowHelpClick"/>
+                </UniformGrid>
+
+                <!-- Result / Error / Status -->
+                <TextBlock x:Name="InjectResultText" Foreground="#34C759" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <TextBlock x:Name="ErrorText" Foreground="#FF6B78" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <TextBlock x:Name="CameraStatusText" FontFamily="Consolas" FontSize="11.5" Foreground="#C4C4C4" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                <!-- Drawer 1: Customize Unlocks & Guides -->
+                <Expander Header="Customize Unlocks &amp; OSD Guides" IsExpanded="False">
+                    <StackPanel Margin="0,8,0,4">
+                        <TextBlock Text="CORE UNLOCKS" FontSize="10.5" FontWeight="SemiBold" Foreground="#929292" Margin="0,0,0,4"/>
+                        <CheckBox x:Name="ChkVlog" Content="V-Log L + View Assist + Waveform Monitor" IsChecked="True"/>
+                        <CheckBox x:Name="ChkNoLimit" Content="Remove 10-min 4K60 &amp; 29m59s limits" IsChecked="True"/>
+                        <CheckBox x:Name="ChkHevcVlog" Content="V-Log L &amp; all Photo Styles in 10-bit HEVC" IsChecked="True"/>
+                        <CheckBox x:Name="ChkLutAll" Content="Hardware 3D LUT View Assist in all Photo Styles" IsChecked="True"/>
+
+                        <TextBlock Text="ALL-INTRA 10-BIT 4:2:2" FontSize="10.5" FontWeight="SemiBold" Foreground="#929292" Margin="0,10,0,4"/>
+                        <CheckBox x:Name="ChkAlli4k30" Content="UHD 4K 30p 400M ALL-I" IsChecked="True"/>
+                        <CheckBox x:Name="ChkAlli4k24" Content="UHD 4K 24p 400M ALL-I" IsChecked="True"/>
+                        <CheckBox x:Name="ChkAlliFhd60" Content="FHD 60p 200M ALL-I" IsChecked="True"/>
+                        <CheckBox x:Name="ChkAlliFhd30" Content="FHD 30p 200M ALL-I" IsChecked="True"/>
+                        <CheckBox x:Name="ChkAlliFhd24" Content="FHD 24p 200M ALL-I" IsChecked="True"/>
+
+                        <TextBlock Text="OSD &amp; MAGIC MENU" FontSize="10.5" FontWeight="SemiBold" Foreground="#929292" Margin="0,10,0,6"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="Guide:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#929292"/>
+                            <ComboBox x:Name="GuideCombo" Width="165" SelectedIndex="0" Margin="0,0,10,0">
+                                <ComboBoxItem Content="Off" Tag="off"/>
+                                <ComboBoxItem Content="2.39:1 CinemaScope" Tag="239"/>
+                                <ComboBoxItem Content="2.00:1 Univisium" Tag="200"/>
+                                <ComboBoxItem Content="1.85:1 Flat" Tag="185"/>
+                                <ComboBoxItem Content="9:16 Vertical" Tag="916"/>
+                                <ComboBoxItem Content="4:5 Portrait" Tag="45"/>
+                                <ComboBoxItem Content="1:1 Square" Tag="11"/>
+                                <ComboBoxItem Content="Rule of Thirds" Tag="thirds"/>
+                                <ComboBoxItem Content="Crosshair" Tag="cross"/>
+                            </ComboBox>
+                            <ComboBox x:Name="ColorCombo" Width="115" SelectedIndex="0">
+                                <ComboBoxItem Content="Crisp White" Tag="0xffffffe0"/>
+                                <ComboBoxItem Content="Cinema Gold" Tag="0xffc000e0"/>
+                                <ComboBoxItem Content="Electric Cyan" Tag="0x00ffffe0"/>
+                                <ComboBoxItem Content="Tally Red" Tag="0xff3030e0"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <CheckBox x:Name="ChkHideInMenu" Content="Auto-hide guides in Menus &amp; Playback" IsChecked="True"/>
+                        <CheckBox x:Name="ChkMagicMenu" Content="2-Page Magic Menu (WB in Live View)" IsChecked="True"/>
+                        <CheckBox x:Name="ChkWriteLog" Content="Write LOG.TXT (SD mode only)" IsChecked="False"/>
+                    </StackPanel>
+                </Expander>
+
+                <!-- Drawer 2: Custom LUT (Send to G9 RAM or Save .VLT) -->
+                <Expander Header="Custom LUT (Send to G9 RAM or Export .VLT)" IsExpanded="False">
+                    <StackPanel Margin="0,8,0,4">
+                        <TextBlock Text="Load any .cube or .VLT LUT straight into G9 RAM (activates live on LCD/EVF/HDMI in all Photo Styles) or save as Panasonic .VLT."
+                                   FontSize="12" Foreground="#929292" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <Button Content="Choose .cube / .vlt…" Margin="0,0,8,0" Click="OnPickLutClick"/>
+                            <ComboBox x:Name="LutSizeCombo" Width="140" SelectedIndex="0">
+                                <ComboBoxItem Content="Fast 9³ (~5s)" Tag="9"/>
+                                <ComboBoxItem Content="Full 17³ (~30s)" Tag="17"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <Button x:Name="BtnSendLutRam" Content="Send LUT to G9 RAM (Auto-Apply)" Background="#C82333" BorderBrush="#C82333" Foreground="White"
+                                FontWeight="SemiBold" IsEnabled="False" Margin="0,0,0,8" Click="OnSendLutRamClick"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBox x:Name="VltNameBox" Text="CUSTOM01" MaxLength="8" Width="95" Background="#0E0E0E" Foreground="#EFEFEF"
+                                     BorderBrush="#2A2A2A" FontFamily="Consolas" VerticalContentAlignment="Center" Padding="6,4" Margin="0,0,8,0"/>
+                            <Button x:Name="BtnSaveVlt" Content="Save .VLT…" IsEnabled="False" Margin="0,0,8,0" Click="OnSaveVltClick"/>
+                            <Button x:Name="BtnWriteVltSd" Content="Write SD Root" IsEnabled="False" Click="OnWriteVltSdClick"/>
+                        </StackPanel>
+                        <TextBlock x:Name="LutStatusText" FontSize="11.5" Foreground="#C4C4C4" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Expander>
+
+                <!-- Drawer 3: Focus Stack Merger -->
+                <Expander Header="Merge Focus Stack (20MP / 80MP RAW &amp; JPEG)" IsExpanded="False">
+                    <StackPanel Margin="0,8,0,4">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <Button x:Name="BtnPickPhotos" Content="Choose Photos…" Margin="0,0,8,0" Click="OnPickPhotosClick"/>
+                            <Button x:Name="BtnGrabSd" Content="Grab Latest from SD" Margin="0,0,10,0" Click="OnGrabSdPhotosClick"/>
+                            <TextBlock x:Name="SelectedPhotosText" VerticalAlignment="Center" FontSize="11.5" Foreground="#929292"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <ComboBox x:Name="StackFormatCombo" Width="140" SelectedIndex="0" Margin="0,0,8,0">
+                                <ComboBoxItem Content="JPEG (95%)" Tag="jpg"/>
+                                <ComboBoxItem Content="Lossless TIFF" Tag="tif"/>
+                            </ComboBox>
+                            <Button x:Name="BtnMergeStack" Content="Merge into 1 Image" IsEnabled="False" Margin="0,0,8,0" Click="OnMergeStackClick"/>
+                            <Button x:Name="BtnRevealOutput" Content="Reveal" Visibility="Collapsed" Click="OnRevealOutputClick"/>
+                        </StackPanel>
+                        <ProgressBar x:Name="MergeProgress" Height="8" Minimum="0" Maximum="1" Visibility="Collapsed" Margin="0,2,0,4"/>
+                        <TextBlock x:Name="MergeStatusText" FontSize="11.5" Foreground="#929292" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Expander>
+
+                <!-- Drawer 4: SD Card Kit & Activity Log -->
+                <Expander Header="SD Card Kit (Optional 3s Mode) &amp; Log" IsExpanded="False">
+                    <StackPanel Margin="0,8,0,4">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <ComboBox x:Name="DriveCombo" Width="210" Margin="0,0,8,0"/>
+                            <Button Content="Refresh" Click="OnRefreshDrivesClick"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Button x:Name="BtnWriteCard" Content="Write Kit to SD Card" Click="OnWriteCardClick"/>
+                            <TextBlock x:Name="CardStatusText" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#34C759" FontSize="12"/>
+                        </StackPanel>
+                        <TextBlock Text="ACTIVITY LOG" FontSize="10.5" FontWeight="SemiBold" Foreground="#929292" Margin="0,4,0,4"/>
+                        <TextBox x:Name="LogBox" Height="115" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
+                                 FontFamily="Consolas" FontSize="11" Background="#0B0B0B" Foreground="#929292"
+                                 BorderBrush="#2A2A2A" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Expander>
             </StackPanel>
-
-            <!-- Section 1: Prepare SD Card -->
-            <Border Background="White" CornerRadius="10" Padding="16" BorderBrush="#E5E7EB" BorderThickness="1" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="1  Prepare SD Card" FontSize="15" FontWeight="Bold" Foreground="#111827"/>
-                    <TextBlock Text="One-time setup: write PAYLOAD.BIN and SCRIPT.TXT to a removable SD card"
-                               FontSize="12" Foreground="#6B7280" Margin="0,2,0,10"/>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <TextBlock Text="SD Card:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <ComboBox x:Name="DriveCombo" Width="260" Margin="0,0,8,0"/>
-                        <Button Content="Refresh" Click="OnRefreshDrivesClick"/>
-                    </StackPanel>
-
-                    <GroupBox Header="Core Unlocks" Margin="0,0,0,8" Padding="8">
-                        <StackPanel>
-                            <CheckBox x:Name="ChkVlog" Content="V-Log L + View Assist + Waveform Monitor" IsChecked="True" Margin="0,2"/>
-                            <CheckBox x:Name="ChkNoLimit" Content="Remove 10-min 4K60 &amp; 29m59s recording time limits" IsChecked="True" Margin="0,2"/>
-                            <CheckBox x:Name="ChkHevcVlog" Content="V-Log L &amp; all Photo Styles in 10-bit HEVC" IsChecked="True" Margin="0,2"/>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="ALL-Intra 10-bit 4:2:2 Modes" Margin="0,0,0,8" Padding="8">
-                        <WrapPanel>
-                            <CheckBox x:Name="ChkAlli4k30" Content="4K 30p 400M ALL-I" IsChecked="True" Margin="0,2,16,2"/>
-                            <CheckBox x:Name="ChkAlli4k24" Content="4K 24p 400M ALL-I" IsChecked="True" Margin="0,2,16,2"/>
-                            <CheckBox x:Name="ChkAlliFhd60" Content="FHD 60p 200M ALL-I" IsChecked="True" Margin="0,2,16,2"/>
-                            <CheckBox x:Name="ChkAlliFhd30" Content="FHD 30p 200M ALL-I" IsChecked="True" Margin="0,2,16,2"/>
-                            <CheckBox x:Name="ChkAlliFhd24" Content="FHD 24p 200M ALL-I" IsChecked="True" Margin="0,2,16,2"/>
-                        </WrapPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Live-View OSD Frame Guides &amp; Magic Menu (Tier 2 + 3 + 4)" Margin="0,0,0,8" Padding="8">
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,2,0,6">
-                                <TextBlock Text="Aspect Guide:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <ComboBox x:Name="GuideCombo" Width="190" SelectedIndex="0" Margin="0,0,16,0">
-                                    <ComboBoxItem Content="Off" Tag="off"/>
-                                    <ComboBoxItem Content="2.39:1 CinemaScope" Tag="239"/>
-                                    <ComboBoxItem Content="2.00:1 Univisium" Tag="200"/>
-                                    <ComboBoxItem Content="1.85:1 Theatrical Flat" Tag="185"/>
-                                    <ComboBoxItem Content="9:16 Vertical (Reels)" Tag="916"/>
-                                    <ComboBoxItem Content="4:5 Portrait" Tag="45"/>
-                                    <ComboBoxItem Content="1:1 Square" Tag="11"/>
-                                    <ComboBoxItem Content="Rule of Thirds (3x3)" Tag="thirds"/>
-                                    <ComboBoxItem Content="Center Crosshair" Tag="cross"/>
-                                </ComboBox>
-                                <TextBlock Text="Color:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <ComboBox x:Name="ColorCombo" Width="130" SelectedIndex="0">
-                                    <ComboBoxItem Content="Crisp White" Tag="0xffffffe0"/>
-                                    <ComboBoxItem Content="Cinema Gold" Tag="0xffc000e0"/>
-                                    <ComboBoxItem Content="Electric Cyan" Tag="0x00ffffe0"/>
-                                    <ComboBoxItem Content="Tally Red" Tag="0xff3030e0"/>
-                                </ComboBox>
-                            </StackPanel>
-                            <CheckBox x:Name="ChkHideInMenu" Content="Auto-hide frame guides in Menus &amp; Playback" IsChecked="True" Margin="0,2"/>
-                            <CheckBox x:Name="ChkMagicMenu" Content="Enable On-Camera 2-Page Magic Menu (press WB in Live View; Page 2 = Automation)" IsChecked="True" Margin="0,2"/>
-                            <CheckBox x:Name="ChkWriteLog" Content="Write diagnostic log to \PRIVATE\G9_MOD\LOG.TXT" IsChecked="True" Margin="0,2"/>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button x:Name="BtnWriteCard" Content="Write Files to SD Card" Background="#2563EB" Foreground="White" FontWeight="SemiBold" Click="OnWriteCardClick"/>
-                        <TextBlock x:Name="CardStatusText" VerticalAlignment="Center" Margin="12,0,0,0" Foreground="#059669" FontWeight="SemiBold"/>
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Section 2: Inject Loader -->
-            <Border Background="White" CornerRadius="10" Padding="16" BorderBrush="#E5E7EB" BorderThickness="1" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="2  Inject Loader into Camera RAM" FontSize="15" FontWeight="Bold" Foreground="#111827"/>
-                    <TextBlock Text="Repeat after each cold boot (camera must be in Service Mode with WinUSB driver via Zadig)"
-                               FontSize="12" Foreground="#6B7280" Margin="0,2,0,10"/>
-
-                    <StackPanel Orientation="Horizontal">
-                        <Button x:Name="BtnInject" Content="Inject Loader to G9" Background="#2563EB" Foreground="White" FontWeight="SemiBold" Margin="0,0,10,0" Click="OnInjectClick"/>
-                        <Button x:Name="BtnStatus" Content="Check Camera Status" Click="OnCheckStatusClick"/>
-                    </StackPanel>
-
-                    <TextBlock x:Name="InjectResultText" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="#059669" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="CameraStatusText" Margin="0,6,0,0" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" Foreground="#1F2937"/>
-                </StackPanel>
-            </Border>
-
-            <!-- Section 3: Merge Focus Stack -->
-            <Border Background="White" CornerRadius="10" Padding="16" BorderBrush="#E5E7EB" BorderThickness="1" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="3  Merge Focus Stack (20MP / 80MP RAW &amp; JPEG)" FontSize="15" FontWeight="Bold" Foreground="#111827"/>
-                    <TextBlock Text="Blend F-STACK slices into 1 tack-sharp 20MP or 80MP image (supports JPEG, TIFF, PNG, and RW2 with Windows Raw Image Extension)"
-                               FontSize="12" Foreground="#6B7280" Margin="0,2,0,10" TextWrapping="Wrap"/>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <Button x:Name="BtnPickPhotos" Content="Choose Photos..." Margin="0,0,8,0" Click="OnPickPhotosClick"/>
-                        <Button x:Name="BtnGrabSd" Content="Grab Latest from SD Card" Margin="0,0,12,0" Click="OnGrabSdPhotosClick"/>
-                        <TextBlock x:Name="SelectedPhotosText" VerticalAlignment="Center" Foreground="#6B7280"/>
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <TextBlock Text="Output Format:" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <ComboBox x:Name="StackFormatCombo" Width="190" SelectedIndex="0" Margin="0,0,12,0">
-                            <ComboBoxItem Content="JPEG (95%)" Tag="jpg"/>
-                            <ComboBoxItem Content="Lossless TIFF" Tag="tif"/>
-                        </ComboBox>
-                        <Button x:Name="BtnMergeStack" Content="Merge into 1 Image" Background="#2563EB" Foreground="White" FontWeight="SemiBold" IsEnabled="False" Click="OnMergeStackClick"/>
-                        <Button x:Name="BtnRevealOutput" Content="Reveal in Explorer" Margin="8,0,0,0" Visibility="Collapsed" Click="OnRevealOutputClick"/>
-                    </StackPanel>
-
-                    <ProgressBar x:Name="MergeProgress" Height="12" Minimum="0" Maximum="1" Visibility="Collapsed" Margin="0,4,0,4"/>
-                    <TextBlock x:Name="MergeStatusText" FontSize="12" Foreground="#374151" TextWrapping="Wrap"/>
-                </StackPanel>
-            </Border>
-
-            <!-- Error Banner -->
-            <TextBlock x:Name="ErrorText" Foreground="#DC2626" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,10"/>
-
-            <!-- Activity Log -->
-            <Expander Header="Activity Log" IsExpanded="False">
-                <TextBox x:Name="LogBox" Height="130" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
-                         FontFamily="Consolas" FontSize="11.5" Background="#F9FAFB" Margin="0,6,0,0" TextWrapping="Wrap"/>
-            </Expander>
-        </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+    </DockPanel>
 </Window>

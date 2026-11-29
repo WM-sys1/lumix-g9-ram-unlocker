@@ -22,6 +22,8 @@
 #define WIFI_LV_169_B    0x073fa088u
 #define LUT_ALLMODE_ADDR 0x063f47f6u /* Photo Style View Assist guard: 0xe013 -> 0xe02f */
 #define SET_VLOG_VA_FN   0x063f47a8u /* set_vlog_view_assist(lut_id 0..4, lcd_en, hdmi_en) */
+#define AVIO_READ_LUT_FN 0x064caea0u /* AVIO_ReadLUTFile(slot 1..4, ram_addr, byte_size) */
+#define RAM_LUT_HDR_ADDR 0x06a88000u /* [0]="RLUT", [1]=slot(1..4), [2]=len, +0x10=VLT ASCII */
 #define ACTIVE_SCREEN_ID 0x081b6218u
 #define OSD_FB0_PHYS     0x0c9d9800u
 #define OSD_FB1_PHYS     0x0ce89800u
@@ -557,6 +559,34 @@ uint32_t payload_main(const g9_api_t *api) {
     if (touched_code) {
         ic_inv();
     }
+
+    /* Direct-to-RAM Custom LUT Injection: if host uploaded a .VLT at 0x06A88000 ("RLUT"),
+       call Panasonic's own AVIO_ReadLUTFile(slot, 0x06A88010, len), unlock All-Mode View Assist,
+       and activate the LUT live on LCD/EVF + HDMI immediately! */
+    volatile uint32_t *lut_hdr = (volatile uint32_t *)RAM_LUT_HDR_ADDR;
+    if (lut_hdr[0] == 0x524c5554u) { /* "RLUT" */
+        uint32_t slot = lut_hdr[1];
+        uint32_t llen = lut_hdr[2];
+        lut_hdr[0] = 0u; /* consume once */
+        if (slot >= 1u && slot <= 4u && llen >= 64u && llen <= 131072u) {
+            typedef int (*read_lut_fn)(uint32_t, const char *, uint32_t);
+            typedef void (*set_va_fn)(uint32_t, uint32_t, uint32_t);
+            read_lut_fn read_lut = (read_lut_fn)(AVIO_READ_LUT_FN | 1u);
+            set_va_fn   set_va   = (set_va_fn)(SET_VLOG_VA_FN | 1u);
+            const char *vlt_ptr  = (const char *)(RAM_LUT_HDR_ADDR + 0x10u);
+            if (read_lut(slot, vlt_ptr, llen) != 0) {
+                int ltc = 0;
+                safe_w16(LUT_ALLMODE_ADDR, 0xe013u, 0xe02fu, dc_clean, &ltc);
+                if (ltc) ic_inv();
+                set_va(slot, 1u, 1u);
+                os->lut_slot = slot + 1u;
+                ++ok_cnt;
+            } else {
+                ++err_cnt;
+            }
+        }
+    }
+
     if (want_log && !from_ram) {
         write_log_txt(vol, ok_cnt, err_cnt);
     }
