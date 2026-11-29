@@ -15,6 +15,7 @@ final class LumixCameraClient: ObservableObject {
     @Published var frameDeltaMs: Double = 0
     @Published var batteryText: String = "--"
     @Published var statusMessage: String = "Connect iPhone Wi-Fi to DC-G9, then tap Connect"
+    @Published var debugLog: String = ""
 
     // Exposure & Cinema Controls (smooth slider indices)
     @Published var isoIndex: Int = 4         // 400
@@ -101,21 +102,66 @@ final class LumixCameraClient: ObservableObject {
         }
     }
 
+    private func appendLog(_ line: String) {
+        if debugLog.count > 2500 { debugLog = String(debugLog.suffix(1500)) }
+        debugLog += (debugLog.isEmpty ? "" : "\n") + line
+    }
+
     func connect() {
-        statusMessage = "Connecting to \(cameraIP)..."
+        statusMessage = "Handshaking with \(cameraIP)..."
+        debugLog = ""
         Task {
             do {
-                _ = try await cgi("mode=camcmd&value=recmode")
-                _ = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
+                // 1. Panasonic DC-G9 requires accctrl req_acc handshake before remote control is granted!
+                let uuid = "4D454930-0100-1000-8001-020000000001"
+                let reqAccQuery = "mode=accctrl&type=req_acc&value=\(uuid)&value2=G9Monitor"
+                var accReply = try await cgi(reqAccQuery)
+                appendLog("req_acc -> \(accReply.prefix(80))")
+
+                // If camera asks for confirmation on its LCD ("ok_under_research"), poll until user taps Yes
+                if accReply.contains("ok_under_research") {
+                    statusMessage = "Approve 'G9Monitor' on G9 LCD..."
+                    for _ in 0..<20 {
+                        try await Task.sleep(nanoseconds: 1_000_000_000)
+                        accReply = try await cgi(reqAccQuery)
+                        appendLog("req_acc poll -> \(accReply.prefix(80))")
+                        if !accReply.contains("ok_under_research") { break }
+                    }
+                }
+                if accReply.contains("err_") {
+                    throw NSError(domain: "Lumix", code: 1, userInfo: [NSLocalizedDescriptionKey: "Camera rejected access: \(accReply)"])
+                }
+
+                // 2. Request capability info (required by G9/GH5 firmware before recmode)
+                let cap = try? await cgi("mode=getinfo&type=capability")
+                appendLog("capability -> \((cap ?? "nil").prefix(60))")
+
+                // 3. Enter Live View Remote Shooting mode ("Under remote control" on G9 LCD)
+                let recReply = try await cgi("mode=camcmd&value=recmode")
+                appendLog("recmode -> \(recReply.prefix(80))")
+                if recReply.contains("err_") {
+                    throw NSError(domain: "Lumix", code: 2, userInfo: [NSLocalizedDescriptionKey: "recmode failed: \(recReply)"])
+                }
+
+                // 4. Request VGA Live View & open UDP socket BEFORE startstream
+                let szReply = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
+                appendLog("liveviewsize=vga -> \((szReply ?? "nil").prefix(60))")
+
                 stream.start(port: udpPort)
-                _ = try await cgi("mode=startstream&value=\(udpPort)")
+                let stReply = try await cgi("mode=startstream&value=\(udpPort)")
+                appendLog("startstream -> \(stReply.prefix(80))")
+                if stReply.contains("err_") {
+                    throw NSError(domain: "Lumix", code: 3, userInfo: [NSLocalizedDescriptionKey: "startstream failed: \(stReply)"])
+                }
+
                 connected = true
-                statusMessage = "Live View connected (VGA 30fps UDP)"
+                statusMessage = "Live View connected (VGA UDP :\(udpPort))"
                 startKeepAlive()
             } catch {
                 stream.stop()
                 connected = false
-                statusMessage = "Connect failed: \(error.localizedDescription). Join DC-G9 Wi-Fi first."
+                statusMessage = "Connect failed: \(error.localizedDescription)"
+                appendLog("ERROR: \(error.localizedDescription)")
             }
         }
     }

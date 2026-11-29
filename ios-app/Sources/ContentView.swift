@@ -442,6 +442,13 @@ struct ContentView: View {
                         Slider(value: $cam.peakingThresh, in: 0.08...0.35)
                     }
                 }
+                if !cam.debugLog.isEmpty {
+                    Section("Connection Log") {
+                        Text(cam.debugLog)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
             .navigationTitle("G9 Monitor Settings")
             .toolbar {
