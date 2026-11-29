@@ -112,7 +112,6 @@ public partial class MainWindow : Window
     private void SetBusy(bool busy)
     {
         BtnAutoRun.IsEnabled = !busy;
-        BtnInject.IsEnabled = !busy;
         BtnStatus.IsEnabled = !busy;
         BtnSendLutRam.IsEnabled = !busy && _rawLutText != null;
     }
@@ -149,46 +148,6 @@ public partial class MainWindow : Window
             UsbDot.Fill = new SolidColorBrush(Color.FromRgb(200, 35, 51));
             UsbStatusText.Text = "Unlocked";
             InjectResultText.Text = "Auto-Activated! Unplug USB and press WB in Live View to open the 2-Page Magic Menu.";
-        }
-        catch (Exception ex)
-        {
-            ErrorText.Text = ex.Message;
-        }
-        finally
-        {
-            SetBusy(false);
-        }
-    }
-
-    private void OnWriteCardClick(object sender, RoutedEventArgs e)
-    {
-        ErrorText.Text = "";
-        CardStatusText.Text = "";
-        if (DriveCombo.SelectedIndex < 0 || DriveCombo.SelectedIndex >= _drives.Count)
-        {
-            ErrorText.Text = "Insert and select a removable SD card first.";
-            return;
-        }
-        try
-        {
-            _service.WriteCard(_drives[DriveCombo.SelectedIndex], BuildCommands());
-            CardStatusText.Text = "SD card ready!";
-        }
-        catch (Exception ex)
-        {
-            ErrorText.Text = ex.Message;
-        }
-    }
-
-    private async void OnInjectClick(object sender, RoutedEventArgs e)
-    {
-        ErrorText.Text = "";
-        InjectResultText.Text = "";
-        SetBusy(true);
-        try
-        {
-            await _service.InjectAsync();
-            InjectResultText.Text = "SD Stub loaded! On your G9, open Menu -> Setup -> Activate -> Import Activation Code -> Yes (an error popup is normal).";
         }
         catch (Exception ex)
         {

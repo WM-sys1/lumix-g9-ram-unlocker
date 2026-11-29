@@ -39,9 +39,9 @@
 #define UI_KEY_GRP       0x0f000002u
 #define KEY_PRESS_GRP    0x0f000003u
 #define MENU_X           80u
-#define MENU_Y           26u
+#define MENU_Y           14u
 #define MENU_W           560u
-#define MENU_H           428u
+#define MENU_H           382u /* ends at y=396, cleanly above the bottom L/R audio level meter! */
 #define MENU_ITEMS       10u
 
 typedef int  (*fs_get_volume_fn)(uint32_t slot, uint32_t *out_vol);
@@ -103,6 +103,7 @@ typedef struct {
     uint32_t wifi_hd;      /* 0=VGA (640x360), 1=540p (960x540), 2=720p (1280x720) */
     uint32_t wifi_active;  /* 1 if Netmw_set_wlv_accctrl Wi-Fi bridge hook installed */
     uint32_t lut_slot;     /* 0=OFF, 1=V-709(0), 2=LUT1, 3=LUT2, 4=LUT3, 5=LUT4 */
+    uint32_t pass_next_wb; /* 1 = let next WB (0x2D) press pass through to native WB menu! */
 } g9_osd_state_t;
 
 typedef struct {
@@ -240,6 +241,7 @@ uint32_t payload_main(const g9_api_t *api) {
         os->wifi_hd = 0u;     /* default: VGA 640x360 */
         os->wifi_active = 0u;
         os->lut_slot = 0u;    /* default: OFF */
+        os->pass_next_wb = 0u;
         volatile g9_auto_state_t *au = (volatile g9_auto_state_t *)AUTO_STATE_ADDR;
         au->mode = 1u;        /* T-LAPSE ready */
         au->running = 0u;
@@ -623,6 +625,10 @@ static uint32_t btn_hook_c(uint32_t group, uint32_t key, uint32_t arg) {
         clear_latch_fn clear_latch = (clear_latch_fn)(0x064f7942u | 1u);
         wfm_mute_fn    wfm_mute    = (wfm_mute_fn)(AVIO_WFM_MUTE_FN | 1u);
         if (!os->menu_open && key == os->combo_k1) {
+            if (os->pass_next_wb) {
+                os->pass_next_wb = 0u;
+                return 0u; /* pass through to Panasonic's native White Balance menu! */
+            }
             os->menu_open = 1u;
             os->menu_page = 0u;
             os->cursor = 0u;
@@ -650,7 +656,11 @@ static uint32_t btn_hook_c(uint32_t group, uint32_t key, uint32_t arg) {
                 if (os->menu_open == 0u) {
                     wfm_mute(0u);
                     volatile g9_remote_mbox_t *mb = (volatile g9_remote_mbox_t *)REMOTE_MBOX_ADDR;
-                    mb->group = KEY_PRESS_GRP; mb->key = 0x0bu; mb->arg = 0u; mb->pending = 1u;
+                    if (os->pass_next_wb) {
+                        mb->group = KEY_PRESS_GRP; mb->key = 0x2du; mb->arg = 0u; mb->pending = 1u;
+                    } else {
+                        mb->group = KEY_PRESS_GRP; mb->key = 0x0bu; mb->arg = 0u; mb->pending = 1u;
+                    }
                 }
             } else if (key == os->combo_k1 || key == 0x2du || key == 0x24u || key == 0x0fu) { /* WB (0x2D/0x24) / Fn5 / Q.MENU closes */
                 os->menu_open = 0u;
@@ -1226,7 +1236,7 @@ static void osd_draw_menu(volatile uint32_t *pix) {
         "GUIDE COLOR",
         "LIVE HUD BAR",
         "AUTOMATION ->",
-        "CLOSE MENU"
+        "WHITE BALANCE"
     };
     static const char *const labels_p2[MENU_ITEMS] = {
         "AUTO MODE",
@@ -1252,10 +1262,10 @@ static void osd_draw_menu(volatile uint32_t *pix) {
 
     char br_buf[8];
     for (uint32_t i = 0; i < MENU_ITEMS; ++i) {
-        uint32_t ry = MENU_Y + 44u + i * 35u;
+        uint32_t ry = MENU_Y + 42u + i * 31u;
         int sel = (os->cursor == i);
         if (sel) {
-            osd_fill_rect(pix, MENU_X + 10u, ry - 4u, MENU_W - 20u, 28u, C_SEL);
+            osd_fill_rect(pix, MENU_X + 10u, ry - 3u, MENU_W - 20u, 26u, C_SEL);
         }
         uint32_t fg = sel ? C_BLACK : C_WHITE;
         osd_draw_str(pix, MENU_X + 20u, ry + 3u, os->menu_page ? labels_p2[i] : labels_p1[i], fg);
@@ -1292,7 +1302,7 @@ static void osd_draw_menu(volatile uint32_t *pix) {
             } else if (i == 8u) {
                 val = "PAGE 2"; if (!sel) vcol = C_BORDER;
             } else {
-                val = "EXIT"; if (!sel) vcol = C_BORDER;
+                val = "OPEN WB"; if (!sel) vcol = C_ON;
             }
         } else {
             if (i == 0u) {
@@ -1424,7 +1434,8 @@ static void menu_toggle_item(int dir) {
                 os->menu_page = 1u;
                 os->cursor = 0u;
                 break;
-            case 9u:
+            case 9u: /* Open Panasonic's native White Balance menu! */
+                os->pass_next_wb = 1u;
                 os->menu_open = 0u;
                 break;
             default: break;

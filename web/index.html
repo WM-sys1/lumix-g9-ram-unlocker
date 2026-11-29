@@ -429,10 +429,9 @@
     <!-- Primary Action Buttons -->
     <div class="actions">
       <button class="primary" id="btnConnect">Connect DC-G9</button>
-      <button class="signal hidden" id="btnInjectRamOnly">Unlock G9 Now (Auto-Run · ~12s)</button>
+      <button class="signal hidden" id="btnInjectRamOnly">Unlock G9 Now (~12s)</button>
       <div class="btn-row hidden" id="connectedSecondary">
-        <button class="small" id="btnInjectSD">SD-Card Mode (3s)</button>
-        <button class="small" id="btnStatus">Check Status</button>
+        <button class="small" id="btnStatus">Check Camera Status</button>
       </div>
     </div>
 
@@ -532,17 +531,10 @@
       </div>
     </details>
 
-    <!-- Collapsible Drawer 3: SD Card Kit, Windows Driver & Activity Log -->
+    <!-- Collapsible Drawer 3: Windows Driver & Activity Log -->
     <details>
-      <summary>SD Card Kit, Windows Driver &amp; Log</summary>
+      <summary>Windows Driver &amp; Activity Log</summary>
       <div class="drawer-body">
-        <div class="sub-head">Optional 3-Second SD Card Mode</div>
-        <div class="btn-row" style="margin-top:6px;">
-          <button class="small" id="btnWriteSD">Write Kit to SD Card</button>
-          <button class="small" id="btnDownloadFiles">Download Files</button>
-        </div>
-        <p class="step-desc" id="sdStatus" style="margin-top:6px;"></p>
-
         <div class="sub-head">Windows One-Time USB Driver</div>
         <p class="step-desc">On Windows, open <a href="https://zadig.akeo.ie" target="_blank" rel="noopener" style="color:var(--light);">Zadig</a>, enable <strong>Options → List All Devices</strong>, pick <strong>DC-G9</strong> (<code>04DA 2370</code>), and install <strong>WinUSB</strong>.</p>
 
@@ -576,7 +568,6 @@
   const guideCard = document.getElementById('guideCard');
   const btnConnect = document.getElementById('btnConnect');
   const btnInjectRamOnly = document.getElementById('btnInjectRamOnly');
-  const btnInjectSD = document.getElementById('btnInjectSD');
   const btnStatus = document.getElementById('btnStatus');
   const connectedSecondary = document.getElementById('connectedSecondary');
   const progressWrap = document.getElementById('progressWrap');
@@ -633,7 +624,6 @@
     connectedSecondary.classList.toggle('hidden', !isConn);
 
     btnInjectRamOnly.disabled = !isConn || busy;
-    btnInjectSD.disabled = !isConn || busy;
     btnStatus.disabled = !isConn || busy;
     if (typeof updateLutButtons === 'function') updateLutButtons();
   }
@@ -837,50 +827,8 @@
     } finally {
       busy = false;
       btnInjectRamOnly.disabled = !device;
-      btnInjectSD.disabled = !device;
       btnStatus.disabled = !device;
-    }
-  });
-
-  // --- Optional 3-Second SD Card Mode ---
-  btnInjectSD.addEventListener('click', async () => {
-    if (!device || busy) return;
-    busy = true;
-    injectMsg.classList.add('hidden');
-    setUIState('busy', 'Injecting…');
-    setProgress(true, 'Loading SD stub…', 0);
-    try {
-      const stub = await fetchBinary('./g9_loader_stub.bin');
-      const words = stub.length / 4;
-      const dv = new DataView(stub.buffer, stub.byteOffset, stub.byteLength);
-      for (let i = 0; i < words; i++) {
-        const addr = (STUB_BASE + i * 4) >>> 0;
-        const nw = dv.getUint32(i * 4, true);
-        const after = await cmd48(true, true, addr, nw);
-        if (after !== nw) throw new Error(`Readback mismatch at ${hex(addr, 8)}`);
-        setProgress(true, 'Loading SD stub…', Math.round(((i + 1) / (words + 2)) * 100));
-      }
-      const cur = await cmd48(false, false, HOOK_ADDR);
-      if (cur === 0xb5f0) {
-        if ((await cmd48(true, false, HOOK_ADDR, 0xf104)) !== 0xf104) throw new Error('Hook word 1 mismatch');
-        if ((await cmd48(false, false, HOOK_ADDR + 2)) !== 0xf5ad) throw new Error('Unexpected hook word 2');
-        if ((await cmd48(true, false, HOOK_ADDR + 2, 0xb1f5)) !== 0xb1f5) throw new Error('Hook word 2 mismatch');
-      } else if (cur !== 0xf104) {
-        throw new Error(`Unsafe hook value ${hex(cur, 4)} at ${hex(HOOK_ADDR, 8)}`);
-      }
-      setProgress(true, 'Done', 100);
-      showBanner('ok', 'SD Stub loaded! On your G9 open Menu → Setup → Activate → Import Activation Code → Yes (an error popup is normal).');
-      setUIState('armed', 'Stub Armed');
-    } catch (e) {
-      setProgress(false, '', 0);
-      showBanner('err', e.message);
-      log(`SD inject error: ${e.message}`);
-      setUIState(device ? 'ready' : 'idle', device ? 'Connected' : 'Not connected');
-    } finally {
-      busy = false;
-      btnInjectRamOnly.disabled = !device;
-      btnInjectSD.disabled = !device;
-      btnStatus.disabled = !device;
+      updateLutButtons();
     }
   });
 
@@ -908,38 +856,6 @@
       busy = false;
       setUIState(device ? 'ready' : 'idle', device ? 'Connected' : 'Not connected');
     }
-  });
-
-  // --- Optional SD Card Writer ---
-  document.getElementById('btnWriteSD').addEventListener('click', async () => {
-    if (!('showDirectoryPicker' in window)) {
-      sdStatus.textContent = 'Direct SD write requires Chrome/Edge. Use Download Files instead.';
-      return;
-    }
-    try {
-      const root = await window.showDirectoryPicker({ mode: 'readwrite' });
-      const payload = await fetchBinary('./PAYLOAD.BIN');
-      const script = buildScriptText();
-      const privDir = await root.getDirectoryHandle('PRIVATE', { create: true });
-      const modDir = await privDir.getDirectoryHandle('G9_MOD', { create: true });
-      const pf = await modDir.getFileHandle('PAYLOAD.BIN', { create: true });
-      const pw = await pf.createWritable(); await pw.write(payload); await pw.close();
-      const sf = await modDir.getFileHandle('SCRIPT.TXT', { create: true });
-      const sw = await sf.createWritable(); await sw.write(script); await sw.close();
-      sdStatus.textContent = `Wrote PAYLOAD.BIN & SCRIPT.TXT to ${root.name}/PRIVATE/G9_MOD/`;
-      log(sdStatus.textContent);
-    } catch (e) {
-      if (e.name !== 'AbortError') sdStatus.textContent = e.message;
-    }
-  });
-
-  document.getElementById('btnDownloadFiles').addEventListener('click', async () => {
-    try {
-      triggerDownload('PAYLOAD.BIN', await fetchBinary('./PAYLOAD.BIN'));
-      await sleep(250);
-      triggerDownload('SCRIPT.TXT', new TextEncoder().encode(buildScriptText()));
-      sdStatus.textContent = 'Downloaded! Copy both files to \\PRIVATE\\G9_MOD\\ on your SD card.';
-    } catch (e) { sdStatus.textContent = e.message; }
   });
 
   // --- Universal .cube -> Panasonic .VLT Converter (9^3 or 17^3) + Direct-to-RAM LUT ---

@@ -79,12 +79,11 @@
                 </Border>
 
                 <!-- Primary Actions -->
-                <Button x:Name="BtnAutoRun" Content="Unlock G9 Now (Auto-Run · ~12s)" Background="#C82333" BorderBrush="#C82333" Foreground="White"
+                <Button x:Name="BtnAutoRun" Content="Unlock G9 Now (~12s)" Background="#C82333" BorderBrush="#C82333" Foreground="White"
                         FontSize="14" FontWeight="SemiBold" Padding="14,12" Margin="0,0,0,8" Click="OnAutoRunClick"/>
-                <UniformGrid Columns="3" Margin="0,0,0,12">
-                    <Button x:Name="BtnInject" Content="SD Mode (3s)" Margin="0,0,6,0" Click="OnInjectClick"/>
-                    <Button x:Name="BtnStatus" Content="Check Status" Margin="3,0,3,0" Click="OnCheckStatusClick"/>
-                    <Button Content="WinUSB Help" Margin="6,0,0,0" Click="OnShowHelpClick"/>
+                <UniformGrid Columns="2" Margin="0,0,0,12">
+                    <Button x:Name="BtnStatus" Content="Check Camera Status" Margin="0,0,4,0" Click="OnCheckStatusClick"/>
+                    <Button Content="WinUSB Help" Margin="4,0,0,0" Click="OnShowHelpClick"/>
                 </UniformGrid>
 
                 <!-- Result / Error / Status -->
@@ -188,16 +187,12 @@
                     </StackPanel>
                 </Expander>
 
-                <!-- Drawer 4: SD Card Kit & Activity Log -->
-                <Expander Header="SD Card Kit (Optional 3s Mode) &amp; Log" IsExpanded="False">
+                <!-- Drawer 4: SD Card (for Focus Stack / .VLT) & Activity Log -->
+                <Expander Header="SD Card (for Focus Stack / .VLT) &amp; Activity Log" IsExpanded="False">
                     <StackPanel Margin="0,8,0,4">
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <ComboBox x:Name="DriveCombo" Width="210" Margin="0,0,8,0"/>
                             <Button Content="Refresh" Click="OnRefreshDrivesClick"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <Button x:Name="BtnWriteCard" Content="Write Kit to SD Card" Click="OnWriteCardClick"/>
-                            <TextBlock x:Name="CardStatusText" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#34C759" FontSize="12"/>
                         </StackPanel>
                         <TextBlock Text="ACTIVITY LOG" FontSize="10.5" FontWeight="SemiBold" Foreground="#929292" Margin="0,4,0,4"/>
                         <TextBox x:Name="LogBox" Height="115" IsReadOnly="True" VerticalScrollBarVisibility="Auto"

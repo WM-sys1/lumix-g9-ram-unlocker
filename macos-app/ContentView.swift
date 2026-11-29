@@ -94,7 +94,7 @@ struct ContentView: View {
                     instrumentDrawer("Merge Focus Stack (20MP / 80MP RAW & JPEG)", isExpanded: $showStackDrawer) {
                         focusStackContent
                     }
-                    instrumentDrawer("SD Card Kit (Optional 3s Mode) & Log", isExpanded: $showSDDrawer) {
+                    instrumentDrawer("SD Card (for Focus Stack / .VLT) & Activity Log", isExpanded: $showSDDrawer) {
                         sdAndLogContent
                     }
                 }
@@ -225,13 +225,8 @@ struct ContentView: View {
             .buttonStyle(.plain)
             .disabled(!service.connected || service.busy)
 
-            HStack(spacing: 8) {
-                secondaryButton("SD-Card Mode (3s)", disabled: !service.connected || service.busy) {
-                    service.inject()
-                }
-                secondaryButton("Check Status", disabled: !service.connected || service.busy) {
-                    service.checkStatus()
-                }
+            secondaryButton("Check Camera Status", disabled: !service.connected || service.busy) {
+                service.checkStatus()
             }
         }
     }
@@ -459,12 +454,6 @@ struct ContentView: View {
                     ForEach(service.volumes, id: \.path) { v in Text(v.lastPathComponent).tag(Optional(v)) }
                 }
                 Button("Refresh") { service.refreshVolumes() }
-            }
-            secondaryButton("Write PAYLOAD.BIN & SCRIPT.TXT to SD Card", disabled: selectedVolume == nil) {
-                if let vol = selectedVolume { service.writeCard(volume: vol, commands: commands) }
-            }
-            if service.cardWritten {
-                Text("SD card ready.").font(.caption).foregroundColor(G9Theme.ok)
             }
             Text("ACTIVITY LOG").font(.system(size: 10.5, weight: .semibold)).foregroundColor(G9Theme.dim).padding(.top, 4)
             ScrollView {
