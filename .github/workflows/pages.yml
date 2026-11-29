@@ -1,0 +1,49 @@
+name: Deploy WebUSB Unlocker to GitHub Pages
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'web/**'
+      - 'payload/PAYLOAD.BIN'
+      - 'payload/g9_loader_stub.bin'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Assemble GitHub Pages site
+        run: |
+          mkdir -p _site
+          cp web/index.html _site/index.html
+          cp payload/PAYLOAD.BIN _site/PAYLOAD.BIN
+          cp payload/g9_loader_stub.bin _site/g9_loader_stub.bin
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '_site'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

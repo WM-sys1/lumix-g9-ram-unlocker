@@ -7,13 +7,15 @@ A Magic-Lantern-style volatile scripting platform, live-view OSD frame guide ove
 
 ---
 
-## Simple Setup Guide (Windows & macOS)
+## Simple Setup Guide (Web Browser, Windows, & macOS)
 
 **Requirements:** Original **Panasonic Lumix DC-G9** running **firmware v2.7** *(not G9 II)*, an SD card, and a USB cable.
 
-### Step 1 — Download the App
-- **Windows (x64):** Download **`Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64.zip`** from the **[Latest Release](https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest)**, unzip it, and run **`LumixG9RAMUnlocker.exe`**. *(Self-contained — no .NET or MSYS2 install required.)*
-- **macOS (Apple Silicon):** Download **`Lumix-G9-RAM-Unlocker-v2.0.0-macOS-arm64.zip`** from the **[Latest Release](https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest)** and unzip it. On first launch, **Right-click → Open** (or run `xattr -dr com.apple.quarantine "Lumix G9 RAM Unlocker.app"`).
+### Step 1 — Choose Web Unlocker *(Easiest — Zero Install!)* or Desktop App
+- **Web Unlocker (Chrome / Edge / Brave on Mac, Windows, Linux, ChromeOS):** Open **[https://anthtogs.github.io/lumix-g9-ram-unlocker/](https://anthtogs.github.io/lumix-g9-ram-unlocker/)** — prepares your SD card AND injects into RAM right in your browser!
+- **Desktop Apps *(includes built-in 20MP / 80MP Focus Stack Merger)*:**
+  - **Windows (x64):** Download **`Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64.zip`** from the **[Latest Release](https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest)**, unzip, and run **`LumixG9RAMUnlocker.exe`**.
+  - **macOS (Apple Silicon):** Download **`Lumix-G9-RAM-Unlocker-v2.0.0-macOS-arm64.zip`** from the **[Latest Release](https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest)**, unzip, and **Right-click → Open** (or run `xattr -dr com.apple.quarantine "Lumix G9 RAM Unlocker.app"`).
 
 ### Step 2 — Prepare Your SD Card *(One-Time)*
 1. Insert your G9's SD card into your PC/Mac and click **Refresh** in **Section 1** of the app.
