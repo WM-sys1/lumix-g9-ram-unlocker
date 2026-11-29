@@ -806,6 +806,15 @@ static void osd_hook_c(const uint32_t *req) {
         fsm_send(mb->group, mb->key, mb->arg);
     }
 
+    /* Self-healing: auto-install Wi-Fi Magic Menu bridge whenever postboot5.bin is loaded/reloaded! */
+    if (os->menu_enabled) {
+        volatile uint16_t *wfn = (volatile uint16_t *)WIFI_ACCCTRL;
+        if (wfn[0] == 0xe92du && wfn[1] == 0x4ff0u) {
+            const g9_api_t *api = (const g9_api_t *)API_ADDR;
+            install_wifi_hook(1, (dcache_clean_fn)api->dcache_clean, (icache_inv_fn)api->icache_inv_all);
+        }
+    }
+
     /* Tier 3: Non-blocking Cinema & Photo Automation Engine (1Hz wall-clock + OSD flip driven) */
     if (au->running && !os->menu_open) {
         static const uint32_t intervals[8] = { 2u, 5u, 10u, 30u, 60u, 120u, 180u, 300u };
@@ -1000,6 +1009,10 @@ static void osd_hook_c(const uint32_t *req) {
                 };
                 const char *gs = gshort[os->mode];
                 while (*gs) *p++ = *gs++;
+            }
+            if (os->wifi_active > 0u) {
+                *p++=' '; *p++='W';
+                *p++=(char)('0' + (os->wifi_active <= 9u ? os->wifi_active : 9u));
             }
             *p = '\0';
             osd_draw_str(pix, 206u, 8u, hbuf, 0xffc000f0u);
@@ -1629,6 +1642,8 @@ static void wifi_accctrl_hook_c(void *req) {
     }
 
     /* Replace command with normal client name so Netmw_set_wlv_accctrl replies "ok" */
+    if (os->wifi_active < 9u) os->wifi_active++;
+    else os->wifi_active = 2u;
     name[0]='G'; name[1]='9'; name[2]='M'; name[3]='o'; name[4]='n';
     name[5]='i'; name[6]='t'; name[7]='o'; name[8]='r'; name[9]='\0';
 }
