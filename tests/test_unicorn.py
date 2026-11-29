@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Offline ARM Cortex-A7 (Thumb-2) Unicorn verification suite for Lumix DC-G9 v2.7 payload.
+
+No copyrighted Panasonic firmware binaries are shipped in this repository.
+To run offline emulation tests, point G9_FIRMWARE_DIR to a directory containing your
+own extracted DC-G9 v2.7 components (`program.bin`, `postboot1.bin`, `postboot2.bin`):
+
+    G9_FIRMWARE_DIR=/path/to/g9_v27_components python3 tests/test_unicorn.py
+"""
+import os
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+import unicorn as uc
+from unicorn import arm_const as arm
+
+ROOT = Path(__file__).resolve().parent.parent
+PAYLOAD_DIR = ROOT / "payload"
+sys.path.insert(0, str(PAYLOAD_DIR))
+from build_payload import extract_and_link_elf  # noqa: E402
+
+fw_env = os.environ.get("G9_FIRMWARE_DIR")
+if not fw_env:
+    print("Set G9_FIRMWARE_DIR to your extracted DC-G9 v2.7 components directory (program.bin, postboot1.bin, postboot2.bin).")
+    sys.exit(2)
+COMP_DIR = Path(fw_env)
+
+BASE = 0x060A0000
+HOOK_ADDR = 0x0656BC12
+STUB_ADDR = 0x06A70000
+STATUS_ADDR = 0x06A70F00
+PAYLOAD_ADDR = 0x06A71000
+FSM_DISPATCH = 0x063F2482
+
+stub_bytes = (PAYLOAD_DIR / "g9_loader_stub.bin").read_bytes()
+runner_payload = (PAYLOAD_DIR / "PAYLOAD.BIN").read_bytes()
+magic, ver, body_len, body_crc = struct.unpack_from("<4I", runner_payload, 0)
+assert magic == 0x444C3947 and (zlib.crc32(runner_payload[16:]) & 0xFFFFFFFF) == body_crc
+print(f"Loaded PAYLOAD.BIN: body={body_len} bytes, total={len(runner_payload)} bytes, CRC32=0x{body_crc:08x}")
+
+RAW = b"".join((COMP_DIR / f"{n}.bin").read_bytes() for n in ("program", "postboot1", "postboot2"))
+HOOK_BYTES = struct.pack("<HH", 0xF104, 0xB1F5)
+SCRATCH, STACK, STOP = 0x20000000, 0x20010000, 0x2001F000
+
+m = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB)
+m.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_A7)
+m.mem_map(BASE, len(RAW))
+m.mem_write(BASE, RAW)
+m.mem_map(0x081A0000, 0x40000)
+m.mem_write(0x081A0000, RAW[0x06A3AA94 - BASE : 0x06A3AA94 - BASE + 0x34EE4])
+m.mem_map(0x86A70000, 0x10000)
+m.mem_map(SCRATCH, 0x20000)
+
+m.mem_write(STUB_ADDR, stub_bytes)
+m.mem_write(HOOK_ADDR, HOOK_BYTES)
+m.mem_write(0x06140000, struct.pack("<H", 0))
+m.mem_write(0x081B6254, struct.pack("<I", 1))
+
+files = {
+    r"\PRIVATE\G9_MOD\PAYLOAD.BIN": runner_payload,
+    r"\PRIVATE\G9_MOD\SCRIPT.TXT": b"vlog on\nnolimit on\nbtnhook on\ntrigger_key 0x0f\nlog on\n",
+}
+fds = {}
+next_fd = [0x100]
+fsm_reached, avio_reached, auto_dispatches = [], [], []
+
+
+def on_api(m, addr, size, _):
+    r0, r1, r2, r3 = (m.reg_read(getattr(arm, f"UC_ARM_REG_R{i}")) for i in range(4))
+    if addr == 0x063C7484:
+        m.mem_write(r1, struct.pack("<I", 0x1111))
+        m.reg_write(arm.UC_ARM_REG_R0, 0 if r0 == 0 else 0xA401)
+    elif addr == 0x063C665A:
+        p = bytes(m.mem_read(r1, 64)).split(b"\0")[0].decode("ascii")
+        files[p] = b""
+        m.reg_write(arm.UC_ARM_REG_R0, 0)
+    elif addr == 0x063C604E:
+        p = bytes(m.mem_read(r2, 64)).split(b"\0")[0].decode("ascii")
+        if p in files:
+            fd = next_fd[0]; next_fd[0] += 1
+            fds[fd] = [p, bytearray(files[p]), 0]
+            m.mem_write(r1, struct.pack("<I", fd))
+            m.reg_write(arm.UC_ARM_REG_R0, 0)
+        else:
+            m.reg_write(arm.UC_ARM_REG_R0, 0xA405)
+    elif addr == 0x063C6276:
+        p, buf, pos = fds[r0]
+        chunk = bytes(buf[pos : pos + r2])
+        m.mem_write(r1, chunk)
+        fds[r0][2] += len(chunk)
+        m.mem_write(r3, struct.pack("<I", len(chunk)))
+        m.reg_write(arm.UC_ARM_REG_R0, 0)
+    elif addr == 0x063C6338:
+        p, _, _ = fds[r0]
+        chunk = bytes(m.mem_read(r1, r2))
+        fds[r0][1] = bytearray(chunk)
+        files[p] = chunk
+        m.mem_write(r3, struct.pack("<I", len(chunk)))
+        m.reg_write(arm.UC_ARM_REG_R0, 0)
+    elif addr == 0x063C6184:
+        del fds[r0]
+        m.reg_write(arm.UC_ARM_REG_R0, 0)
+    elif addr in (0x064168A4, 0x0641698E, 0x064F7942):
+        pass
+    elif addr == 0x063F299C:
+        auto_dispatches.append((r0, r1, r2))
+    elif addr == 0x063F2486:
+        fsm_reached.append((r0, r1, r2))
+        sp = m.reg_read(arm.UC_ARM_REG_SP)
+        regs = struct.unpack("<6I", m.mem_read(sp, 24))
+        m.reg_write(arm.UC_ARM_REG_SP, sp + 24)
+        m.reg_write(arm.UC_ARM_REG_PC, regs[5])
+        return
+    elif addr == 0x06418BB4:
+        r4 = m.reg_read(arm.UC_ARM_REG_R4)
+        z_flag = (m.reg_read(arm.UC_ARM_REG_CPSR) >> 30) & 1
+        avio_reached.append((r4, z_flag))
+        sp = m.reg_read(arm.UC_ARM_REG_SP)
+        regs = struct.unpack("<4I", m.mem_read(sp, 16))
+        m.reg_write(arm.UC_ARM_REG_SP, sp + 16)
+        m.reg_write(arm.UC_ARM_REG_PC, regs[3])
+        return
+    m.reg_write(arm.UC_ARM_REG_PC, m.reg_read(arm.UC_ARM_REG_LR))
+
+
+for a in (0x063C7484, 0x063C665A, 0x063C604E, 0x063C6276, 0x063C6338, 0x063C6184,
+          0x064168A4, 0x0641698E, 0x064F7942, 0x063F299C, 0x063F2486, 0x06418BB4):
+    m.hook_add(uc.UC_HOOK_CODE, on_api, begin=a, end=a)
+
+# 1. Initial loader + SCRIPT.TXT execution
+m.reg_write(arm.UC_ARM_REG_CPSR, 0x30)
+m.reg_write(arm.UC_ARM_REG_R0, SCRATCH + 0x1000)
+m.reg_write(arm.UC_ARM_REG_SP, STACK)
+m.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+m.emu_start(HOOK_ADDR | 1, STOP, timeout=3000000, count=5000000)
+assert m.reg_read(arm.UC_ARM_REG_PC) == STOP and m.reg_read(arm.UC_ARM_REG_SP) == STACK
+st = struct.unpack("<4I", m.mem_read(STATUS_ADDR, 16))
+assert st[0] == 0x69000007 and st[1] == 0x00050000 and st[2] == 0x53435250
+print("1. INITIAL SCRIPT.TXT RUN PASSED")
+
+# 2. OSD Guides + 2-Page Magic Menu + Tier 3 Automation (T-LAPSE, BULB, F-STACK, F-PULL, AUTO-STK)
+AVIO_FB_PUBLISH = 0x06418BB0
+REQ_ADDR = SCRATCH + 0x2000
+CLOCK_1HZ = 0x081CE308
+AUTO_STATE = 0x06A70EA0
+m.mem_write(0x081B6218, struct.pack("<H", 0x1001))
+m.mem_write(AVIO_FB_PUBLISH, struct.pack("<HH", 0xB570, 0x0004))
+m.mem_map(0x8C9D9000, 0x00A00000)
+
+files[r"\PRIVATE\G9_MOD\SCRIPT.TXT"] = b"vlog on\nguide 239\nhide_in_menu on\nmagicmenu on\n"
+m.reg_write(arm.UC_ARM_REG_SP, STACK)
+m.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+m.reg_write(arm.UC_ARM_REG_R0, 0x06A70F40)
+m.emu_start(PAYLOAD_ADDR | 1, STOP, count=500000)
+
+
+def flip_osd(t_sec: int) -> None:
+    m.mem_write(CLOCK_1HZ, struct.pack("<I", t_sec))
+    m.mem_write(REQ_ADDR, struct.pack("<4I", 0, 6, 0x0C9D9800, 0x0C9D9800))
+    m.reg_write(arm.UC_ARM_REG_SP, STACK)
+    m.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+    m.reg_write(arm.UC_ARM_REG_R0, REQ_ADDR)
+    m.emu_start(AVIO_FB_PUBLISH | 1, STOP, count=500000)
+    assert m.reg_read(arm.UC_ARM_REG_PC) == STOP and m.reg_read(arm.UC_ARM_REG_SP) == STACK
+
+
+flip_osd(100)
+assert struct.unpack("<I", m.mem_read(0x8C9D9800 + (89 * 1280 + 360) * 4, 4))[0] != 0
+print("2. LIVE-VIEW OSD FRAME GUIDES PASSED")
+
+# Verify Native AUTO-STK (mode 5)
+m.mem_write(AUTO_STATE, struct.pack("<9I", 5, 1, 0, 0, 0, 0, 7, 500, 0))
+auto_dispatches.clear()
+for t in range(500, 520):
+    flip_osd(t)
+assert [k for (_, k, _) in auto_dispatches] == [0x0C, 0x08, 0x05, 0x15, 0x07, 0x03, 0x07]
+print("3. TIER 3 NATIVE AUTO-STK PASSED")
+print("ALL OFFLINE CORTEX-A7 VERIFICATION TESTS PASSED!")

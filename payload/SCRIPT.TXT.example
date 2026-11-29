@@ -1,0 +1,33 @@
+# Lumix DC-G9 (v2.7) Volatile RAM Script
+# Copy this file to your SD card at: \PRIVATE\G9_MOD\SCRIPT.TXT
+# Trigger on camera: Menu -> Setup -> Activate -> Import Activation Code -> Yes
+# (An "activation error" popup is completely normal — the script has already run.)
+
+# --- Tier 1: Core Unlocks ---
+vlog on
+nolimit on
+hevc_vlog on
+
+# --- Tier 1: Full ALL-Intra 10-bit 4:2:2 Suite ---
+# Replaces MOV 4K 30p/24p 100M 8-bit and MOV FHD 60p/30p 100M 8-bit / 30p 10-bit
+alli_4k30 on
+alli_4k24 on
+alli_fhd60 on
+alli_fhd30 on
+alli_fhd24 on
+
+# --- Tier 1: Optional Custom Bitrate Boosting (Mbps) ---
+# br_4k60 220
+# br_4k30_10b 220
+# br_hevc 150
+
+# --- Tier 4: Live-View OSD Frame Guides ---
+# Options: off, 239 (2.39:1), 200 (2.00:1), 185 (1.85:1), 916 (9:16), 45 (4:5), 11 (1:1), thirds, cross
+hide_in_menu on
+guide_color 0xffffffe0
+guide off
+
+# --- Tier 2 + 3 + 4: On-Camera G9 Magic Menu & Automation ---
+# Press WB in Live View to open/close the 2-page Magic Menu (Page 2 = Tier 3 Automation!)
+magicmenu on
+log on

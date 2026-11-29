@@ -1,0 +1,8 @@
+.DS_Store
+*.o
+*.d
+cli/g9_ram_tool
+macos-app/*.app/
+macos-app/*.zip
+__pycache__/
+*.pyc

@@ -1,0 +1,76 @@
+name: Build Windows Release
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'cli/g9_ram_tool.c'
+      - 'payload/PAYLOAD.BIN'
+      - 'payload/g9_loader_stub.bin'
+      - 'windows-app/**'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64 + libusb
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb
+
+      - name: Build g9_ram_tool.exe
+        shell: msys2 {0}
+        run: |
+          gcc -O2 -Wall -Wextra -static-libgcc -I/ucrt64/include/libusb-1.0 \
+            -o cli/g9_ram_tool.exe cli/g9_ram_tool.c -L/ucrt64/lib -lusb-1.0
+          cp /ucrt64/bin/libusb-1.0.dll cli/libusb-1.0.dll
+          # Verify binary starts cleanly and resolves libusb-1.0.dll (usage returns exit code 2)
+          set +e
+          ./cli/g9_ram_tool.exe
+          RC=$?
+          set -e
+          test "$RC" -eq 2
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish self-contained Windows WPF app
+        shell: pwsh
+        run: |
+          dotnet publish windows-app/LumixG9RAMUnlocker.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o dist/Lumix-G9-RAM-Unlocker-Windows
+
+          Copy-Item cli/g9_ram_tool.exe dist/Lumix-G9-RAM-Unlocker-Windows/
+          Copy-Item cli/libusb-1.0.dll dist/Lumix-G9-RAM-Unlocker-Windows/
+          Copy-Item payload/g9_loader_stub.bin dist/Lumix-G9-RAM-Unlocker-Windows/
+          Copy-Item payload/PAYLOAD.BIN dist/Lumix-G9-RAM-Unlocker-Windows/
+
+          Compress-Archive -Path dist/Lumix-G9-RAM-Unlocker-Windows -DestinationPath Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64.zip -Force
+          Get-Item Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64
+          path: Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64.zip
+
+      - name: Attach Windows zip to v2.0.0 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          gh release upload v2.0.0 Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64.zip --clobber

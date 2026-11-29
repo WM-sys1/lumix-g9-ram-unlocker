@@ -1,0 +1,222 @@
+import Foundation
+import AppKit
+
+struct CameraStatus {
+    let loader: String
+    let commands: String
+    let script: String
+    let vlog: String
+}
+
+enum G9Error: LocalizedError {
+    case missingResource(String)
+    case unexpectedOutput(String)
+    case unsafeHook(UInt16)
+    case commandFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingResource(let name): return "Missing bundled file: \(name). Rebuild with all three helper files."
+        case .unexpectedOutput(let message): return "Unexpected camera response: \(message)"
+        case .unsafeHook(let value): return String(format: "Hook address contains 0x%04x; expected 0xb5f0 or 0xf104. Injection stopped.", value)
+        case .commandFailed(let message): return message
+        }
+    }
+}
+
+@MainActor
+final class G9Service: ObservableObject {
+    @Published var connected = false
+    @Published var volumes: [URL] = []
+    @Published var busy = false
+    @Published var log: [String] = []
+    @Published var status: CameraStatus?
+    @Published var injectionDone = false
+    @Published var message: String?
+    @Published var cardWritten = false
+
+    private var timer: Timer?
+    private var polling = false
+
+    func start() {
+        refreshVolumes()
+        pollUSB()
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pollUSB() }
+        }
+    }
+
+    func stop() { timer?.invalidate(); timer = nil }
+
+    func refreshVolumes() {
+        let keys: [URLResourceKey] = [.volumeIsRemovableKey, .volumeIsEjectableKey, .volumeIsLocalKey]
+        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: []) ?? []
+        volumes = urls.filter { url in
+            guard url.path.hasPrefix("/Volumes/"),
+                  let values = try? url.resourceValues(forKeys: Set(keys)) else { return false }
+            return values.volumeIsRemovable == true || (values.volumeIsEjectable == true && values.volumeIsLocal == true)
+        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    private func pollUSB() {
+        guard !polling else { return }
+        polling = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = try? Self.execute("/usr/sbin/ioreg", ["-p", "IOUSB", "-l", "-w", "0"])
+            let present = result.map { Self.usbFound($0.output) } ?? false
+            DispatchQueue.main.async { [weak self] in
+                self?.connected = present
+                self?.polling = false
+            }
+        }
+    }
+
+    // Match all three identifiers within the same IORegistry device entry.
+    private nonisolated static func usbFound(_ output: String) -> Bool {
+        let sections = output.components(separatedBy: "\n").reduce(into: [String]()) { sections, line in
+            if line.contains("+-o ") { sections.append(line) }
+            else if !sections.isEmpty { sections[sections.count - 1] += "\n" + line }
+        }
+        return sections.contains { section in
+            let name = section.localizedCaseInsensitiveContains("DC-G9")
+            let vendor = section.range(of: #"\"idVendor\"\s*=\s*(1242|0x0*4da)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+            let product = section.range(of: #"\"idProduct\"\s*=\s*(9072|0x0*2370)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+            return name && vendor && product
+        }
+    }
+
+    func writeCard(volume: URL, commands: [String]) {
+        do {
+            // Recheck at write time: the user may have removed or swapped the card.
+            refreshVolumes()
+            guard volumes.contains(volume) else { throw G9Error.commandFailed("Select a mounted removable SD card.") }
+            let payload = try Self.resource("PAYLOAD.BIN")
+            let dir = volume.appendingPathComponent("PRIVATE/G9_MOD", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let destination = dir.appendingPathComponent("PAYLOAD.BIN")
+            if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
+            try FileManager.default.copyItem(at: payload, to: destination)
+            let script = dir.appendingPathComponent("SCRIPT.TXT")
+            try (commands.joined(separator: "\n") + "\n").write(to: script, atomically: true, encoding: .utf8)
+            cardWritten = true
+            message = nil
+            append("Wrote PAYLOAD.BIN and SCRIPT.TXT to \(volume.lastPathComponent)")
+        } catch {
+            cardWritten = false
+            message = error.localizedDescription
+            append("SD write failed: \(error.localizedDescription)")
+        }
+    }
+
+    func inject() {
+        guard connected, !busy else { return }
+        busy = true
+        injectionDone = false
+        message = nil
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let tool = try Self.resource("g9_ram_tool")
+                let stub = try Self.resource("g9_loader_stub.bin")
+                _ = try self?.run(tool, ["loadbin", "0x06a70000", stub.path])
+                let read = try self?.run(tool, ["read16", "0x0656bc12"]) ?? ""
+                let value = try Self.parse(read, address: 0x0656bc12)
+                if value != 0xf104 {
+                    guard value == 0xb5f0 else { throw G9Error.unsafeHook(UInt16(truncatingIfNeeded: value)) }
+                    _ = try self?.run(tool, ["write16", "0x0656bc12", "0xb5f0", "0xf104", "0x0656bc14", "0xf5ad", "0xb1f5"])
+                } else {
+                    self?.appendFromBackground("Hook already installed; skipped write16.")
+                }
+                DispatchQueue.main.async { [weak self] in self?.injectionDone = true; self?.busy = false }
+            } catch {
+                self?.fail(error)
+            }
+        }
+    }
+
+    func checkStatus() {
+        guard connected, !busy else { return }
+        busy = true
+        message = nil
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let tool = try Self.resource("g9_ram_tool")
+                let output = try self?.run(tool, ["read32", "0x06a70f00", "0x06a70f04", "0x06a70f08", "0x06140000"]) ?? ""
+                let state = try Self.parse(output, address: 0x06a70f00)
+                let counts = try Self.parse(output, address: 0x06a70f04)
+                let script = try Self.parse(output, address: 0x06a70f08)
+                let vlog = try Self.parse(output, address: 0x06140000)
+                let loaderText: String
+                switch state {
+                case 0x69000007: loaderText = "Loader ran cleanly"
+                case 0x69000002: loaderText = "No SD card / check lock tab"
+                case 0x69000003: loaderText = "PAYLOAD.BIN missing"
+                case 0x69000006: loaderText = "CRC mismatch"
+                default: loaderText = String(format: "Unknown loader state (0x%08x)", state)
+                }
+                let result = CameraStatus(loader: loaderText,
+                    commands: "\(counts >> 16) succeeded, \(counts & 0xffff) failed",
+                    script: script == 0x53435250 ? "SCRIPT.TXT executed" : script == 0x4e4f5343 ? "SCRIPT.TXT not found" : String(format: "Unknown script state (0x%08x)", script),
+                    vlog: vlog == 1 ? "V-Log L Active" : String(format: "V-Log L not confirmed (0x%08x)", vlog))
+                DispatchQueue.main.async { [weak self] in self?.status = result; self?.busy = false }
+            } catch { self?.fail(error) }
+        }
+    }
+
+    private nonisolated static func parse(_ output: String, address: UInt32) throws -> UInt32 {
+        let regex = try NSRegularExpression(pattern: #"(?i)0x([0-9a-f]+)\s*=\s*0x([0-9a-f]+)"#)
+        for line in output.components(separatedBy: .newlines) {
+            let range = NSRange(line.startIndex..<line.endIndex, in: line)
+            guard let match = regex.firstMatch(in: line, range: range),
+                  let a = Range(match.range(at: 1), in: line), let v = Range(match.range(at: 2), in: line),
+                  UInt32(line[a], radix: 16) == address,
+                  let value = UInt32(line[v], radix: 16) else { continue }
+            return value
+        }
+        throw G9Error.unexpectedOutput(String(format: "missing readback for 0x%08x", address))
+    }
+
+    private nonisolated static func resource(_ name: String) throws -> URL {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent(name), FileManager.default.fileExists(atPath: url.path) else {
+            throw G9Error.missingResource(name)
+        }
+        return url
+    }
+
+    private nonisolated static func execute(_ path: String, _ args: [String]) throws -> (output: String, code: Int32) {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: path)
+        task.arguments = args
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = pipe
+        try task.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        return (String(decoding: data, as: UTF8.self), task.terminationStatus)
+    }
+
+    private nonisolated func run(_ tool: URL, _ args: [String]) throws -> String {
+        appendFromBackground("$ g9_ram_tool \(args.joined(separator: " "))")
+        let result = try Self.execute(tool.path, args)
+        if !result.output.isEmpty { appendFromBackground(result.output.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        guard result.code == 0 else { throw G9Error.commandFailed("g9_ram_tool exited \(result.code): \(result.output.trimmingCharacters(in: .whitespacesAndNewlines))") }
+        return result.output
+    }
+
+    private nonisolated func appendFromBackground(_ text: String) {
+        DispatchQueue.main.async { [weak self] in self?.append(text) }
+    }
+
+    private func append(_ text: String) {
+        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+        log.append("[\(time)] \(text)")
+    }
+
+    private nonisolated func fail(_ error: Error) {
+        DispatchQueue.main.async { [weak self] in
+            self?.busy = false
+            self?.message = error.localizedDescription
+            self?.append("Error: \(error.localizedDescription)")
+        }
+    }
+}
