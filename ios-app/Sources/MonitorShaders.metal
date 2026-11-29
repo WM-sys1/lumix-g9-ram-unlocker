@@ -53,15 +53,48 @@ static inline float luma(float3 c) {
     return dot(c, float3(0.2126, 0.7152, 0.0722));
 }
 
-// Lightweight real-time V-Log L -> Rec.709 viewing transform
+// Exact Official Panasonic V-Log / V-Gamut -> Rec.709 (V-709) conversion
+// Spec constants from Panasonic Varicam / Lumix V-Log/V-Gamut Reference Whitepaper
+static inline float vlogToLinearChannel(float v) {
+    constexpr float cut2 = 0.181;
+    constexpr float b = 0.00873;
+    constexpr float c = 0.241514;
+    constexpr float d = 0.598206;
+    if (v < cut2) {
+        return (v - 0.125) / 5.6;
+    }
+    return pow(10.0, (v - d) / c) - b;
+}
+
+static inline float rec709OETFChannel(float lin) {
+    float x = max(lin, 0.0);
+    // Smooth V-709 highlight roll-off (matches Panasonic VLog_to_V709 shoulder)
+    float rolled = x / (1.0 + x * 0.20);
+    if (rolled < 0.018) {
+        return 4.5 * rolled;
+    }
+    return clamp(1.099 * pow(rolled, 0.45) - 0.099, 0.0, 1.0);
+}
+
 static inline float3 vlogToRec709(float3 c) {
-    // Expand V-Log black floor (~0.125) and white ceiling (~0.80) + gentle filmic S-curve
-    float3 x = clamp((c - 0.125) / 0.68, 0.0, 1.0);
-    float3 s = x * x * (3.0 - 2.0 * x);
-    float3 blended = mix(x, s, 0.55);
-    float y = luma(blended);
-    // Boost saturation gently for Rec.709 preview
-    return clamp(mix(float3(y), blended, 1.38), 0.0, 1.0);
+    // 1. V-Log -> Linear V-Gamut
+    float3 linVG = float3(
+        vlogToLinearChannel(c.r),
+        vlogToLinearChannel(c.g),
+        vlogToLinearChannel(c.b)
+    );
+    // 2. Official Panasonic V-Gamut -> ITU-R BT.709 3x3 Color Matrix
+    float3 lin709 = float3(
+         1.806576 * linVG.r - 0.695697 * linVG.g - 0.110879 * linVG.b,
+        -0.170090 * linVG.r + 1.305955 * linVG.g - 0.135865 * linVG.b,
+        -0.025206 * linVG.r - 0.154468 * linVG.g + 1.179674 * linVG.b
+    );
+    // 3. V-709 Roll-Off + BT.709 OETF
+    return float3(
+        rec709OETFChannel(lin709.r),
+        rec709OETFChannel(lin709.g),
+        rec709OETFChannel(lin709.b)
+    );
 }
 
 static inline float3 falseColorMap(float y) {

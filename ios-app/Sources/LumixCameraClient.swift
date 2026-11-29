@@ -277,11 +277,20 @@ final class LumixCameraClient: ObservableObject {
     // --- Focus & Capture ---
     func touchFocus(normalized: CGPoint) {
         focusPoint = normalized
-        let x = Int((normalized.x * 1000.0).rounded())
-        let y = Int((normalized.y * 1000.0).rounded())
+        let x = max(1, min(999, Int((normalized.x * 1000.0).rounded())))
+        let y = max(1, min(999, Int((normalized.y * 1000.0).rounded())))
         Task {
-            let r = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)&value2=on")
-            appendLog("touch \(x)/\(y) -> \((r ?? "nil").prefix(50))")
+            // Panasonic DC-G9 Touch-AF expects touch-down (value2=on) followed by touch-up (value2=off)
+            let r1 = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)&value2=on")
+            appendLog("touch on \(x)/\(y) -> \((r1 ?? "nil").prefix(50))")
+            try? await Task.sleep(nanoseconds: 70_000_000)
+            let r2 = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)&value2=off")
+            appendLog("touch off -> \((r2 ?? "nil").prefix(50))")
+            if (r1 ?? "").contains("err_") {
+                let r3 = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)")
+                appendLog("touch fallback -> \((r3 ?? "nil").prefix(50))")
+            }
+            _ = try? await cgi("mode=camcmd&value=oneshot_af")
         }
         Task {
             try? await Task.sleep(nanoseconds: 1_400_000_000)
