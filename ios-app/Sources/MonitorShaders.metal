@@ -16,6 +16,9 @@ struct MonitorUniforms {
     float time;
     float videoAspect;    // video width / height
     float viewAspect;     // drawable width / height
+    int lutEnabled;       // 0=off, 1=apply 3D LUT texture(1)
+    float lutIntensity;   // 0.0..1.0
+    float lutSize;        // 17, 33, 65, etc.
 };
 
 vertex VertexOut monitor_vertex(
@@ -111,6 +114,7 @@ static inline float3 falseColorMap(float y) {
 fragment float4 monitor_fragment(
     VertexOut in [[stage_in]],
     texture2d<float> tex [[texture(0)]],
+    texture3d<float> lutTex [[texture(1)]],
     constant MonitorUniforms &u [[buffer(0)]]
 ) {
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
@@ -118,6 +122,14 @@ fragment float4 monitor_fragment(
 
     if (u.vlogAssist != 0) {
         c = vlogToRec709(c);
+    }
+
+    if (u.lutEnabled != 0 && u.lutSize >= 2.0 && u.lutIntensity > 0.001) {
+        // Exact half-texel coordinate mapping so [0, 1] hits centers of texel 0 and texel N-1
+        float3 clamped = clamp(c, 0.0, 1.0);
+        float3 lutCoord = (clamped * (u.lutSize - 1.0) + 0.5) / u.lutSize;
+        float3 lutCol = lutTex.sample(s, lutCoord).rgb;
+        c = mix(c, lutCol, clamp(u.lutIntensity, 0.0, 1.0));
     }
 
     float y = luma(c);

@@ -11,10 +11,14 @@ struct MonitorUniforms {
     var time: Float = 0
     var videoAspect: Float = 16.0 / 9.0
     var viewAspect: Float = 16.0 / 9.0
+    var lutEnabled: Int32 = 0
+    var lutIntensity: Float = 1.0
+    var lutSize: Float = 2.0
 }
 
 struct MonitorMetalView: UIViewRepresentable {
     let frameImage: CGImage?
+    let lutData: LUT3DData?
     let uniforms: MonitorUniforms
     let onTapNormalized: (CGPoint) -> Void
 
@@ -39,6 +43,7 @@ struct MonitorMetalView: UIViewRepresentable {
     func updateUIView(_ uiView: MTKView, context: Context) {
         context.coordinator.uniforms = uniforms
         context.coordinator.onTap = onTapNormalized
+        context.coordinator.updateLUT(lutData)
         if let img = frameImage {
             context.coordinator.updateTexture(from: img)
         }
@@ -50,6 +55,9 @@ struct MonitorMetalView: UIViewRepresentable {
         private var commandQueue: MTLCommandQueue?
         private var pipeline: MTLRenderPipelineState?
         private var currentTexture: MTLTexture?
+        private var lutTexture: MTLTexture?
+        private var fallbackLUTTexture: MTLTexture?
+        private var uploadedLUTID: String?
         private var texWidth = 0
         private var texHeight = 0
         private var rgbaBuffer: [UInt8] = []
@@ -67,6 +75,7 @@ struct MonitorMetalView: UIViewRepresentable {
             guard let device else { return }
             self.device = device
             self.commandQueue = device.makeCommandQueue()
+            self.fallbackLUTTexture = makeIdentityLUTTexture(device: device)
 
             guard let lib = device.makeDefaultLibrary(),
                   let vfn = lib.makeFunction(name: "monitor_vertex"),
@@ -77,6 +86,75 @@ struct MonitorMetalView: UIViewRepresentable {
             desc.fragmentFunction = ffn
             desc.colorAttachments[0].pixelFormat = .bgra8Unorm
             pipeline = try? device.makeRenderPipelineState(descriptor: desc)
+        }
+
+        private func makeIdentityLUTTexture(device: MTLDevice) -> MTLTexture? {
+            let desc = MTLTextureDescriptor()
+            desc.textureType = .type3D
+            desc.pixelFormat = .rgba16Float
+            desc.width = 2
+            desc.height = 2
+            desc.depth = 2
+            desc.usage = [.shaderRead]
+            guard let tex = device.makeTexture(descriptor: desc) else { return nil }
+            let zero: UInt16 = 0x0000
+            let one: UInt16 = 0x3C00 // 1.0 in IEEE-754 float16
+            var pixels: [UInt16] = []
+            pixels.reserveCapacity(8 * 4)
+            for b in 0..<2 {
+                for g in 0..<2 {
+                    for r in 0..<2 {
+                        pixels.append(r == 0 ? zero : one)
+                        pixels.append(g == 0 ? zero : one)
+                        pixels.append(b == 0 ? zero : one)
+                        pixels.append(one)
+                    }
+                }
+            }
+            pixels.withUnsafeBytes { ptr in
+                guard let base = ptr.baseAddress else { return }
+                tex.replace(
+                    region: MTLRegionMake3D(0, 0, 0, 2, 2, 2),
+                    mipmapLevel: 0,
+                    slice: 0,
+                    withBytes: base,
+                    bytesPerRow: 2 * 8,
+                    bytesPerImage: 2 * 2 * 8
+                )
+            }
+            return tex
+        }
+
+        func updateLUT(_ lut: LUT3DData?) {
+            guard let device else { return }
+            if let lut {
+                if uploadedLUTID == lut.id, lutTexture != nil { return }
+                let n = lut.size
+                let desc = MTLTextureDescriptor()
+                desc.textureType = .type3D
+                desc.pixelFormat = .rgba16Float
+                desc.width = n
+                desc.height = n
+                desc.depth = n
+                desc.usage = [.shaderRead]
+                guard let tex = device.makeTexture(descriptor: desc) else { return }
+                lut.rgba16Bytes.withUnsafeBytes { ptr in
+                    guard let base = ptr.baseAddress else { return }
+                    tex.replace(
+                        region: MTLRegionMake3D(0, 0, 0, n, n, n),
+                        mipmapLevel: 0,
+                        slice: 0,
+                        withBytes: base,
+                        bytesPerRow: n * 8,
+                        bytesPerImage: n * n * 8
+                    )
+                }
+                lutTexture = tex
+                uploadedLUTID = lut.id
+            } else {
+                lutTexture = nil
+                uploadedLUTID = nil
+            }
         }
 
         func updateTexture(from cg: CGImage) {
@@ -155,6 +233,7 @@ struct MonitorMetalView: UIViewRepresentable {
                 enc.setRenderPipelineState(pipeline)
                 enc.setVertexBytes(&u, length: MemoryLayout<MonitorUniforms>.stride, index: 0)
                 enc.setFragmentTexture(tex, index: 0)
+                enc.setFragmentTexture(lutTexture ?? fallbackLUTTexture, index: 1)
                 enc.setFragmentBytes(&u, length: MemoryLayout<MonitorUniforms>.stride, index: 0)
                 enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             }

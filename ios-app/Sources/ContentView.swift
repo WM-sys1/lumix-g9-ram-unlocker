@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 enum ActiveDial: String, Identifiable {
     case iso = "ISO"
@@ -10,6 +11,7 @@ enum ActiveDial: String, Identifiable {
     case style = "STYLE"
     case focus = "FOCUS"
     case mod = "MOD"
+    case lut = "LUT"
     var id: String { rawValue }
 }
 
@@ -64,12 +66,15 @@ extension View {
 
 struct ContentView: View {
     @StateObject private var cam = LumixCameraClient()
+    @StateObject private var lutLib = LUTLibrary()
     @State private var activeDial: ActiveDial?
     @State private var showTools = false
+    @State private var showLUTImporter = false
     private let haptic = UISelectionFeedbackGenerator()
 
     private var uniforms: MonitorUniforms {
-        MonitorUniforms(
+        let lutActive = (lutLib.activeLUTData != nil && !lutLib.bypassHeld)
+        return MonitorUniforms(
             vlogAssist: cam.vlogAssist ? 1 : 0,
             peakingMode: Int32(cam.peakingMode),
             peakingThresh: cam.peakingThresh,
@@ -78,7 +83,10 @@ struct ContentView: View {
             frameGuide: Int32(cam.frameGuide),
             time: 0,
             videoAspect: 16.0 / 9.0,
-            viewAspect: 16.0 / 9.0
+            viewAspect: 16.0 / 9.0,
+            lutEnabled: lutActive ? 1 : 0,
+            lutIntensity: lutLib.intensity,
+            lutSize: Float(lutLib.activeLUTData?.size ?? 2)
         )
     }
 
@@ -89,7 +97,7 @@ struct ContentView: View {
             // Live Metal Video Feed with Touch-to-Focus
             GeometryReader { geo in
                 ZStack {
-                    MonitorMetalView(frameImage: cam.latestFrame, uniforms: uniforms) { pt in
+                    MonitorMetalView(frameImage: cam.latestFrame, lutData: lutLib.activeLUTData, uniforms: uniforms) { pt in
                         cam.touchFocus(normalized: pt)
                         haptic.selectionChanged()
                     }
@@ -119,6 +127,15 @@ struct ContentView: View {
         }
         .statusBarHidden(true)
         .sheet(isPresented: $showTools) { monitorToolsSheet }
+        .fileImporter(
+            isPresented: $showLUTImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                lutLib.importLUT(from: url)
+            }
+        }
     }
 
     // MARK: - Top Telemetry & Cinema Assist Bar
@@ -158,6 +175,11 @@ struct ContentView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     toolPill("709", active: cam.vlogAssist) { cam.vlogAssist.toggle() }
+                    toolPill(lutLib.selectedID == nil ? "LUT" : "LUT*", active: lutLib.selectedID != nil || activeDial == .lut) {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            activeDial = (activeDial == .lut) ? nil : .lut
+                        }
+                    }
                     toolPill("PEAK", active: cam.peakingMode != 0) { cam.peakingMode = (cam.peakingMode + 1) % 5 }
                     toolPill("ZEB", active: cam.zebraMode != 0) { cam.zebraMode = (cam.zebraMode + 1) % 4 }
                     toolPill("FC", active: cam.falseColor) { cam.falseColor.toggle() }
@@ -392,6 +414,68 @@ struct ContentView: View {
                                     .padding(.leading, 4)
                             }
                         }
+                    }
+                }
+            case .lut:
+                VStack(spacing: 10) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Button {
+                                haptic.selectionChanged()
+                                showLUTImporter = true
+                            } label: {
+                                Label("Import .cube/.vlt", systemImage: "plus.circle.fill")
+                                    .font(.subheadline.bold())
+                                    .padding(.horizontal, 12).padding(.vertical, 10)
+                                    .foregroundColor(.white)
+                                    .liquidGlass(in: Capsule(), tint: .blue)
+                            }
+                            choicePill("OFF", selected: lutLib.selectedID == nil) {
+                                lutLib.select(nil)
+                            }
+                            ForEach(lutLib.items) { item in
+                                choicePill(item.name, selected: lutLib.selectedID == item.id) {
+                                    lutLib.select(item.id)
+                                }
+                                .contextMenu {
+                                    if !item.isBuiltIn {
+                                        Button(role: .destructive) {
+                                            lutLib.deleteCustomLUT(item)
+                                        } label: {
+                                            Label("Delete LUT", systemImage: "trash")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 12) {
+                        smoothSlider(
+                            valueLabel: "LUT \(Int((lutLib.intensity * 100).rounded()))%",
+                            value: Binding(
+                                get: { Double(lutLib.intensity) },
+                                set: { lutLib.intensity = Float($0) }
+                            ),
+                            range: 0.0...1.0
+                        )
+                        Text(lutLib.bypassHeld ? "ORIG" : "HOLD ORIG")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .foregroundColor(lutLib.bypassHeld ? .black : .white)
+                            .liquidGlass(in: Capsule(), tint: lutLib.bypassHeld ? .yellow : .black)
+                            .background(lutLib.bypassHeld ? Color.yellow.opacity(0.85) : Color.clear, in: Capsule())
+                            .gesture(
+                                DragGesture(minimumDistance: 0)
+                                    .onChanged { _ in if !lutLib.bypassHeld { lutLib.bypassHeld = true } }
+                                    .onEnded { _ in lutLib.bypassHeld = false }
+                            )
+                    }
+
+                    if let err = lutLib.lastError {
+                        Text(err)
+                            .font(.caption2.bold())
+                            .foregroundColor(.red)
                     }
                 }
             }
