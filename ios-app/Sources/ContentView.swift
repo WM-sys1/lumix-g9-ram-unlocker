@@ -9,6 +9,7 @@ enum ActiveDial: String, Identifiable {
     case wb = "WB"
     case style = "STYLE"
     case focus = "FOCUS"
+    case mod = "MOD"
     var id: String { rawValue }
 }
 
@@ -337,6 +338,61 @@ struct ContentView: View {
                     focusBtn("FINE >", "tele-normal")
                     focusBtn("FAR >>", "tele-fast")
                 }
+            case .mod:
+                VStack(spacing: 10) {
+                    // Row 1: Wi-Fi Live View HD Boost (patches postboot2 MJPEG table + restarts stream)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Text("STREAM")
+                                .font(.caption2.bold())
+                                .foregroundColor(.white.opacity(0.75))
+                            choicePill("VGA 360p", selected: cam.wifiHDLevel == 0) { cam.setWifiHD(level: 0) }
+                            choicePill("540p HD", selected: cam.wifiHDLevel == 1) { cam.setWifiHD(level: 1) }
+                            choicePill("720p HD", selected: cam.wifiHDLevel == 2) { cam.setWifiHD(level: 2) }
+                            Divider().frame(height: 22).overlay(Color.white.opacity(0.3))
+                            choicePill("V-Log L", selected: false) { cam.sendG9Mod("VLOG") }
+                            choicePill("No-Limit", selected: false) { cam.sendG9Mod("NLM") }
+                            choicePill("HEVC V-Log", selected: false) { cam.sendG9Mod("HEVC") }
+                        }
+                    }
+                    // Row 2: 4K60 Bitrate + Tier 3 Automation Quick Triggers
+                    HStack(spacing: 10) {
+                        smoothSlider(
+                            valueLabel: "4K60 \(cam.modBitrate4K60)M",
+                            value: Binding(
+                                get: { Double(cam.modBitrate4K60) },
+                                set: { let m = Int(($0 / 10.0).rounded()) * 10; if m != cam.modBitrate4K60 { haptic.selectionChanged(); cam.setModBitrate4K60(m) } }
+                            ),
+                            range: 150...300
+                        )
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Text("AUTO")
+                                .font(.caption2.bold())
+                                .foregroundColor(.white.opacity(0.75))
+                            choicePill("80MP F-Stack", selected: false) { cam.sendG9Mod("AUTO:3:2:1") }
+                            choicePill("1-Click Auto-Stk", selected: false) { cam.sendG9Mod("AUTO:5:0:0") }
+                            choicePill("T-Lapse 5s", selected: false) { cam.sendG9Mod("AUTO:1:1:2") }
+                            Button {
+                                haptic.selectionChanged()
+                                cam.sendG9Mod("STOP")
+                            } label: {
+                                Text("STOP AUTO")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 12).padding(.vertical, 10)
+                                    .foregroundColor(.white)
+                                    .liquidGlass(in: Capsule(), tint: .red)
+                            }
+                            if !cam.modLastStatus.isEmpty {
+                                Text(cam.modLastStatus)
+                                    .font(.caption2.monospaced())
+                                    .foregroundColor(.yellow)
+                                    .padding(.leading, 4)
+                            }
+                        }
+                    }
+                }
             }
         }
         .padding(14)
@@ -397,6 +453,7 @@ struct ContentView: View {
                     dockButton(.wb, value: cam.wbModeIndex == LumixCameraClient.wbModes.count - 1 ? "\(cam.kelvin)K" : LumixCameraClient.wbModes[cam.wbModeIndex].label)
                     dockButton(.style, value: LumixCameraClient.photoStyles[cam.styleIndex].label)
                     dockButton(.focus, value: LumixCameraClient.afAreas[cam.afAreaIndex].label)
+                    dockButton(.mod, value: cam.wifiHDLevel == 0 ? "G9" : (cam.wifiHDLevel == 1 ? "540p" : "720p"))
                 }
             }
 

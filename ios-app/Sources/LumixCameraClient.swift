@@ -47,6 +47,11 @@ final class LumixCameraClient: ObservableObject {
     // Touch-AF reticle feedback
     @Published var focusPoint: CGPoint?
 
+    // G9 Magic Menu RAM-Bridge State
+    @Published var wifiHDLevel: Int = 0      // 0=VGA (640x360), 1=540p (960x540), 2=720p (1280x720)
+    @Published var modBitrate4K60: Int = 150 // 150..300 Mbps
+    @Published var modLastStatus: String = ""
+
     static let isoValues = [
         "auto", "i_iso", "100", "125", "160", "200", "250", "320", "400", "500", "640",
         "800", "1000", "1250", "1600", "2000", "2500", "3200", "4000", "5000", "6400", "12800", "25600"
@@ -305,6 +310,41 @@ final class LumixCameraClient: ObservableObject {
             let r = try? await cgi("mode=setsetting&type=afmode&value=\(api)")
             appendLog("afmode=\(api) -> \((r ?? "nil").prefix(60))")
         }
+    }
+
+    // --- G9 Magic Menu Wi-Fi RAM Bridge (requires PAYLOAD.BIN injected) ---
+    func sendG9Mod(_ cmd: String) {
+        guard connected else { return }
+        modLastStatus = "Sent G9M:\(cmd)"
+        Task {
+            let r = try? await cgi("mode=accctrl&type=req_acc&value=4D454930-0100-1000-8001-020000000001&value2=G9M:\(cmd)")
+            appendLog("G9M:\(cmd) -> \((r ?? "nil").prefix(60))")
+        }
+    }
+
+    func setWifiHD(level: Int) {
+        let clamped = max(0, min(2, level))
+        wifiHDLevel = clamped
+        guard connected else { return }
+        let labels = ["VGA 360p", "540p qHD", "720p HD"]
+        modLastStatus = "Switching stream to \(labels[clamped])…"
+        Task {
+            _ = try? await cgi("mode=stopstream")
+            let r = try? await cgi("mode=accctrl&type=req_acc&value=4D454930-0100-1000-8001-020000000001&value2=G9M:WHD:\(clamped)")
+            appendLog("G9M:WHD:\(clamped) -> \((r ?? "nil").prefix(60))")
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            _ = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
+            _ = try? await cgi("mode=startstream&value=\(udpPort)")
+            modLastStatus = "Stream: \(labels[clamped])"
+        }
+    }
+
+    func setModBitrate4K60(_ mbps: Int) {
+        let clamped = max(150, min(300, (mbps / 10) * 10))
+        modBitrate4K60 = clamped
+        debouncedSend(key: "mod_br60", queries: [
+            "mode=accctrl&type=req_acc&value=4D454930-0100-1000-8001-020000000001&value2=G9M:BR60:\(clamped)"
+        ])
     }
 
     func setFocusMode(index: Int) {

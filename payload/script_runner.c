@@ -5,6 +5,7 @@
 #define LOG_BUF_ADDR    0x06a84000u
 #define TRAMP_ADDR      0x06a70800u
 #define OSD_TRAMP_ADDR  0x06a70840u
+#define WIFI_TRAMP_ADDR 0x06a70880u
 #define HOOK_STATE_ADDR  0x06a70e00u
 #define OSD_STATE_ADDR   0x06a70e40u
 #define AUTO_STATE_ADDR  0x06a70ea0u
@@ -14,6 +15,11 @@
 #define FSM_DISPATCH     0x063f2482u /* leaf state-handler dispatcher (clean swallow!) */
 #define FSM_DISPATCH_OLD 0x063f299cu
 #define AVIO_FB_PUBLISH  0x06418bb0u
+#define WIFI_ACCCTRL     0x077c5fbcu /* Netmw_set_wlv_accctrl in postboot5.bin */
+#define WIFI_LV_43_A     0x073fa04cu /* 640x480 4:3 Wi-Fi Live View table */
+#define WIFI_LV_43_B     0x073fa060u
+#define WIFI_LV_169_A    0x073fa074u /* 640x360 16:9 Wi-Fi Live View table */
+#define WIFI_LV_169_B    0x073fa088u
 #define ACTIVE_SCREEN_ID 0x081b6218u
 #define OSD_FB0_PHYS     0x0c9d9800u
 #define OSD_FB1_PHYS     0x0ce89800u
@@ -84,6 +90,8 @@ typedef struct {
     uint32_t hud_mode;     /* 0=OFF (clean), 1=CINEMA HUD, 2=KEY DEBUG (G:XX K:YY) */
     uint32_t trig_idx;     /* 0=WB(0x2D), 1=ISO(0x2C), 2=FN5(0x19), 3=FN2(0x0A) */
     uint32_t menu_page;    /* 0=Page 1 (Core/OSD), 1=Page 2 (Tier 3 Automation) */
+    uint32_t wifi_hd;      /* 0=VGA (640x360), 1=540p (960x540), 2=720p (1280x720) */
+    uint32_t wifi_active;  /* 1 if Netmw_set_wlv_accctrl Wi-Fi bridge hook installed */
 } g9_osd_state_t;
 
 typedef struct {
@@ -110,6 +118,9 @@ static uint32_t btn_hook_c(uint32_t group, uint32_t key, uint32_t arg);
 static int  install_btn_hook(int enable, dcache_clean_fn dc, icache_inv_fn ic);
 static void osd_hook_c(const uint32_t *req);
 static int  install_osd_hook(int enable, dcache_clean_fn dc, icache_inv_fn ic);
+static int  apply_wifi_hd(uint32_t level, dcache_clean_fn dc);
+static void wifi_accctrl_hook_c(void *req);
+static int  install_wifi_hook(int enable, dcache_clean_fn dc, icache_inv_fn ic);
 static void osd_hline(volatile uint32_t *pix, uint32_t y, uint32_t x0, uint32_t x1, uint32_t col);
 static void osd_vline(volatile uint32_t *pix, uint32_t x, uint32_t y0, uint32_t y1, uint32_t col);
 static void osd_fill_rect(volatile uint32_t *pix, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t col);
@@ -164,6 +175,10 @@ static char *append_hex(char *p, uint32_t v, int digits);
 #define H_OFF          0xab3a8a0au /* "off" */
 #define H_ONE          0x340ca71cu /* "1" */
 #define H_ZERO         0x350ca8afu /* "0" */
+#define H_WIFI_HD      0x61ddeab9u /* "wifi_hd" */
+#define H_540P         0x1ce29cacu /* "540p" */
+#define H_720P         0xcac449ccu /* "720p" */
+#define H_VGA          0x7d34ddd1u /* "vga" */
 
 /* ENTRY POINT: MUST BE FIRST FUNCTION IN .text.entry (offset 0x0 -> 0x06a71000) */
 __attribute__((section(".text.entry")))
@@ -210,6 +225,8 @@ uint32_t payload_main(const g9_api_t *api) {
         os->hud_mode = 1u;    /* default: CINEMA HUD */
         os->trig_idx = 0u;    /* default: WB (0x2D) */
         os->menu_page = 0u;   /* Page 1 */
+        os->wifi_hd = 0u;     /* default: VGA 640x360 */
+        os->wifi_active = 0u;
         volatile g9_auto_state_t *au = (volatile g9_auto_state_t *)AUTO_STATE_ADDR;
         au->mode = 1u;        /* T-LAPSE ready */
         au->running = 0u;
@@ -459,11 +476,23 @@ uint32_t payload_main(const g9_api_t *api) {
                     if (os->combo_k1 == 0u) os->combo_k1 = 0x2du;
                     os->prev_key = 0u;
                     ok = install_btn_hook(1, dc_clean, ic_inv) & install_osd_hook(1, dc_clean, ic_inv);
+                    /* Best-effort: install iPhone -> G9 Magic Menu Wi-Fi bridge if postboot5 is resident */
+                    install_wifi_hook(1, dc_clean, ic_inv);
                 } else if (ah == H_OFF || ah == H_ZERO) {
                     os->menu_enabled = 0u;
                     os->menu_open = 0u;
                     ok = 1;
                     if (os->mode == 0u) ok &= install_osd_hook(0, dc_clean, ic_inv);
+                    install_wifi_hook(0, dc_clean, ic_inv);
+                }
+            } else if (ch == H_WIFI_HD && next_tok(&cur, line_end, &a1, &a1_l)) {
+                uint32_t ah = fnv1a_ci(a1, a1_l);
+                if (ah == H_OFF || ah == H_ZERO || ah == H_VGA) {
+                    ok = apply_wifi_hd(0u, dc_clean);
+                } else if (ah == H_540P || ah == H_ONE) {
+                    ok = apply_wifi_hd(1u, dc_clean);
+                } else if (ah == H_720P) {
+                    ok = apply_wifi_hd(2u, dc_clean);
                 }
             } else if (ch == H_MENU_COMBO &&
                        next_tok(&cur, line_end, &a1, &a1_l) &&
@@ -1474,4 +1503,173 @@ static int force_w32(uint32_t addr, uint32_t nw,
     }
     (void)touched_code;
     return (*p == nw);
+}
+
+/* Wi-Fi Live View HD Resolution Boost (postboot2.bin MJPEG table @ 0x073FA04C..0x073FA08C)
+   level 0 = VGA (640x360 / 640x480), 1 = 540p qHD (960x540 / 800x600), 2 = 720p HD (1280x720 / 960x720) */
+__attribute__((section(".text.entry")))
+static int apply_wifi_hd(uint32_t level, dcache_clean_fn dc) {
+    volatile g9_osd_state_t *os = (volatile g9_osd_state_t *)OSD_STATE_ADDR;
+    uint32_t cur_w = *(volatile uint32_t *)WIFI_LV_169_A;
+    if (cur_w != 640u && cur_w != 960u && cur_w != 1280u) return 0;
+
+    uint32_t w169 = 640u, h169 = 360u, w43 = 640u, h43 = 480u;
+    if (level == 1u) {
+        w169 = 960u;  h169 = 540u; w43 = 800u; h43 = 600u;
+    } else if (level >= 2u) {
+        level = 2u;
+        w169 = 1280u; h169 = 720u; w43 = 960u; h43 = 720u;
+    }
+    int tc = 0;
+    force_w32(WIFI_LV_169_A,      w169, dc, &tc);
+    force_w32(WIFI_LV_169_A + 4u, h169, dc, &tc);
+    force_w32(WIFI_LV_169_B,      w169, dc, &tc);
+    force_w32(WIFI_LV_169_B + 4u, h169, dc, &tc);
+    force_w32(WIFI_LV_43_A,       w43,  dc, &tc);
+    force_w32(WIFI_LV_43_A + 4u,  h43,  dc, &tc);
+    force_w32(WIFI_LV_43_B,       w43,  dc, &tc);
+    force_w32(WIFI_LV_43_B + 4u,  h43,  dc, &tc);
+    os->wifi_hd = level;
+    return 1;
+}
+
+/* Helper: parse unsigned decimal up to ':' or '\0' */
+__attribute__((section(".text.entry")))
+static const char *parse_u32_colon(const char *s, uint32_t *out) {
+    uint32_t v = 0u;
+    int any = 0;
+    while (*s >= '0' && *s <= '9') {
+        v = v * 10u + (uint32_t)(*s - '0');
+        ++s;
+        any = 1;
+    }
+    if (!any) return (const char *)0;
+    *out = v;
+    return s;
+}
+
+/* iPhone -> G9 Magic Menu Wi-Fi Bridge (hooks Netmw_set_wlv_accctrl @ 0x077C5FBC)
+   Inspects value2 (name at [req + 0x77]) for "G9M:<CMD>".
+   Executes volatile Magic Menu / Tier 3 / Wi-Fi HD command, then rewrites name to "G9Monitor\0"
+   so Panasonic's own accctrl handler returns a clean HTTP "ok,DC-G9,..." response. */
+__attribute__((section(".text.entry")))
+static void wifi_accctrl_hook_c(void *req) {
+    if (!req) return;
+    char *name = (char *)((uint8_t *)req + 0x77u);
+    if (name[0] != 'G' || name[1] != '9' || name[2] != 'M' || name[3] != ':') return;
+
+    const g9_api_t *api = (const g9_api_t *)API_ADDR;
+    dcache_clean_fn dc  = (dcache_clean_fn)api->dcache_clean;
+    icache_inv_fn   ic  = (icache_inv_fn)api->icache_inv_all;
+    volatile g9_osd_state_t  *os = (volatile g9_osd_state_t  *)OSD_STATE_ADDR;
+    volatile g9_auto_state_t *au = (volatile g9_auto_state_t *)AUTO_STATE_ADDR;
+    static const uint32_t preset_cnts[7] = { 5u, 10u, 20u, 30u, 60u, 120u, 300u };
+    int tc = 0;
+
+    const char *c = name + 4;
+    if (c[0] == 'V' && c[1] == 'L' && c[2] == 'O' && c[3] == 'G') {
+        uint16_t cur = *(volatile uint16_t *)0x06140000u;
+        safe_w16(0x06140000u, cur, (cur == 1u) ? 0u : 1u, dc, &tc);
+    } else if (c[0] == 'N' && c[1] == 'L' && c[2] == 'M') {
+        uint16_t cur = *(volatile uint16_t *)0x0702de8au;
+        safe_w16(0x0702de8au, cur, (cur == 0xbf00u) ? 0x4604u : 0xbf00u, dc, &tc);
+        if (tc) ic();
+    } else if (c[0] == 'H' && c[1] == 'E' && c[2] == 'V' && c[3] == 'C') {
+        uint16_t cur = *(volatile uint16_t *)0x064e5bc2u;
+        safe_w16(0x064e5bc2u, cur, (cur == 0xbf00u) ? 0xd005u : 0xbf00u, dc, &tc);
+        if (tc) ic();
+    } else if (c[0] == 'B' && c[1] == 'R' && c[2] == '6' && c[3] == '0' && c[4] == ':') {
+        uint32_t mbps = 0u;
+        if (parse_u32_colon(c + 5, &mbps) && mbps >= 100u && mbps <= 400u) {
+            uint32_t bps = mbps * 1000000u;
+            force_w32(0x0674dc78u, bps, dc, &tc);
+            force_w32(0x0674d87cu, bps, dc, &tc);
+        }
+    } else if (c[0] == 'B' && c[1] == 'R' && c[2] == '3' && c[3] == '0' && c[4] == ':') {
+        uint32_t mbps = 0u;
+        if (parse_u32_colon(c + 5, &mbps) && mbps >= 100u && mbps <= 400u) {
+            uint32_t bps = mbps * 1000000u;
+            force_w32(0x0674dcf0u, bps, dc, &tc);
+            force_w32(0x0674dd68u, bps, dc, &tc);
+        }
+    } else if (c[0] == 'G' && c[1] == 'U' && c[2] == 'I' && c[3] == 'D' && c[4] == 'E' && c[5] == ':') {
+        uint32_t m = 0u;
+        if (parse_u32_colon(c + 6, &m) && m <= 8u) {
+            os->mode = m;
+            if (m != 0u && !os->active) install_osd_hook(1, dc, ic);
+        }
+    } else if (c[0] == 'H' && c[1] == 'U' && c[2] == 'D' && c[3] == ':') {
+        uint32_t h = 0u;
+        if (parse_u32_colon(c + 4, &h) && h <= 2u) {
+            os->hud_mode = h;
+        }
+    } else if (c[0] == 'W' && c[1] == 'H' && c[2] == 'D' && c[3] == ':') {
+        uint32_t lvl = 0u;
+        if (parse_u32_colon(c + 4, &lvl) && lvl <= 2u) {
+            apply_wifi_hd(lvl, dc);
+        }
+    } else if (c[0] == 'A' && c[1] == 'U' && c[2] == 'T' && c[3] == 'O' && c[4] == ':') {
+        uint32_t mode = 0u, iv = 0u, cnt = 0u;
+        const char *p = parse_u32_colon(c + 5, &mode);
+        if (p && *p == ':') p = parse_u32_colon(p + 1, &iv);
+        if (p && *p == ':') p = parse_u32_colon(p + 1, &cnt);
+        if (p && mode >= 1u && mode <= 5u && iv <= 7u && cnt <= 6u) {
+            au->mode = mode;
+            au->interval_idx = iv;
+            au->count_idx = cnt;
+            au->done = 0u;
+            au->phase = 0u;
+            au->target = (mode == 5u) ? 7u : preset_cnts[cnt];
+            au->next_tick = *(volatile uint32_t *)CLOCK_1HZ_ADDR + 1u;
+            au->running = 1u;
+            os->menu_open = 0u;
+        }
+    } else if (c[0] == 'S' && c[1] == 'T' && c[2] == 'O' && c[3] == 'P') {
+        au->running = 0u;
+    }
+
+    /* Replace command with normal client name so Netmw_set_wlv_accctrl replies "ok" */
+    name[0]='G'; name[1]='9'; name[2]='M'; name[3]='o'; name[4]='n';
+    name[5]='i'; name[6]='t'; name[7]='o'; name[8]='r'; name[9]='\0';
+}
+
+__attribute__((section(".text.entry")))
+static int install_wifi_hook(int enable, dcache_clean_fn dc, icache_inv_fn ic) {
+    volatile uint16_t *fn   = (volatile uint16_t *)WIFI_ACCCTRL;
+    volatile uint16_t *tr   = (volatile uint16_t *)WIFI_TRAMP_ADDR;
+    volatile uint32_t *fn_p = (volatile uint32_t *)(WIFI_TRAMP_ADDR + 0x18u);
+    volatile g9_osd_state_t *os = (volatile g9_osd_state_t *)OSD_STATE_ADDR;
+
+    if (enable) {
+        if (!((fn[0] == 0xe92du && fn[1] == 0x4ff0u) || (fn[0] == 0xf6aau && fn[1] == 0x9460u))) {
+            return 0;
+        }
+        /* Capstone-verified 28-byte trampoline @ 0x06a70880 */
+        tr[0]  = 0xe92du; tr[1]  = 0x500fu; /* push.w {r0-r3, ip, lr} */
+        tr[2]  = 0xf8dfu; tr[3]  = 0xc010u; /* ldr.w ip, [pc, #16] -> 0x06a70898 */
+        tr[4]  = 0x47e0u;                   /* blx ip */
+        tr[5]  = 0xbf00u;                   /* nop */
+        tr[6]  = 0xe8bdu; tr[7]  = 0x500fu; /* pop.w {r0-r3, ip, lr} */
+        tr[8]  = 0xe92du; tr[9]  = 0x4ff0u; /* push.w {r4-r11, lr} (orig @ 0x077c5fbc) */
+        tr[10] = 0xf155u; tr[11] = 0x9394u; /* b.w #0x077c5fc0 */
+        *fn_p  = ((uint32_t)(uintptr_t)&wifi_accctrl_hook_c) | 1u;
+        dc((void *)WIFI_TRAMP_ADDR, 64u);
+
+        fn[0] = 0xf6aau; /* b.w #0x06a70880 */
+        fn[1] = 0x9460u;
+        dc((void *)(WIFI_ACCCTRL & ~63u), 64u);
+        ic();
+        os->wifi_active = 1u;
+        return 1;
+    } else {
+        if ((fn[0] == 0xf6aau && fn[1] == 0x9460u) || (fn[0] == 0xe92du && fn[1] == 0x4ff0u)) {
+            fn[0] = 0xe92du;
+            fn[1] = 0x4ff0u;
+            dc((void *)(WIFI_ACCCTRL & ~63u), 64u);
+            ic();
+            os->wifi_active = 0u;
+            return 1;
+        }
+        return 0;
+    }
 }

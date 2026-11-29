@@ -40,7 +40,11 @@ magic, ver, body_len, body_crc = struct.unpack_from("<4I", runner_payload, 0)
 assert magic == 0x444C3947 and (zlib.crc32(runner_payload[16:]) & 0xFFFFFFFF) == body_crc
 print(f"Loaded PAYLOAD.BIN: body={body_len} bytes, total={len(runner_payload)} bytes, CRC32=0x{body_crc:08x}")
 
-RAW = b"".join((COMP_DIR / f"{n}.bin").read_bytes() for n in ("program", "postboot1", "postboot2"))
+RAW = b"".join(
+    (COMP_DIR / f"{n}.bin").read_bytes()
+    for n in ("program", "postboot1", "postboot2", "postboot3", "postboot4", "postboot5")
+    if (COMP_DIR / f"{n}.bin").exists()
+)
 HOOK_BYTES = struct.pack("<HH", 0xF104, 0xB1F5)
 SCRATCH, STACK, STOP = 0x20000000, 0x20010000, 0x2001F000
 
@@ -64,7 +68,7 @@ files = {
 }
 fds = {}
 next_fd = [0x100]
-fsm_reached, avio_reached, auto_dispatches = [], [], []
+fsm_reached, avio_reached, auto_dispatches, wifi_reached = [], [], [], []
 
 
 def on_api(m, addr, size, _):
@@ -122,11 +126,20 @@ def on_api(m, addr, size, _):
         m.reg_write(arm.UC_ARM_REG_SP, sp + 16)
         m.reg_write(arm.UC_ARM_REG_PC, regs[3])
         return
+    elif addr == 0x077C5FC0:
+        # Reached real Netmw_set_wlv_accctrl body after our trampoline + original push.w {r4-r11, lr}
+        name = bytes(m.mem_read(r0 + 0x77, 32)).split(b"\0")[0].decode("ascii", errors="replace")
+        wifi_reached.append((r0, name))
+        sp = m.reg_read(arm.UC_ARM_REG_SP)
+        regs = struct.unpack("<9I", m.mem_read(sp, 36))
+        m.reg_write(arm.UC_ARM_REG_SP, sp + 36)
+        m.reg_write(arm.UC_ARM_REG_PC, regs[8])
+        return
     m.reg_write(arm.UC_ARM_REG_PC, m.reg_read(arm.UC_ARM_REG_LR))
 
 
 for a in (0x063C7484, 0x063C665A, 0x063C604E, 0x063C6276, 0x063C6338, 0x063C6184,
-          0x064168A4, 0x0641698E, 0x064F7942, 0x063F299C, 0x063F2486, 0x06418BB4):
+          0x064168A4, 0x0641698E, 0x064F7942, 0x063F299C, 0x063F2486, 0x06418BB4, 0x077C5FC0):
     m.hook_add(uc.UC_HOOK_CODE, on_api, begin=a, end=a)
 
 # 1. Initial loader + SCRIPT.TXT execution
@@ -177,4 +190,56 @@ for t in range(500, 520):
     flip_osd(t)
 assert [k for (_, k, _) in auto_dispatches] == [0x0C, 0x08, 0x05, 0x15, 0x07, 0x03, 0x07]
 print("3. TIER 3 NATIVE AUTO-STK PASSED")
+
+# 4. Wi-Fi Live View HD Boost + iPhone Magic Menu Bridge (Netmw_set_wlv_accctrl @ 0x077C5FBC)
+if (COMP_DIR / "postboot5.bin").exists():
+    WIFI_ACCCTRL = 0x077C5FBC
+    WIFI_REQ = SCRATCH + 0x3000
+
+    def call_wifi_accctrl(name_str: str) -> str:
+        wifi_reached.clear()
+        m.mem_write(WIFI_REQ, b"\x00" * 0x100)
+        m.mem_write(WIFI_REQ + 0x77, name_str.encode("ascii") + b"\x00")
+        m.reg_write(arm.UC_ARM_REG_SP, STACK)
+        m.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+        m.reg_write(arm.UC_ARM_REG_R0, WIFI_REQ)
+        m.emu_start(WIFI_ACCCTRL | 1, STOP, count=500000)
+        assert m.reg_read(arm.UC_ARM_REG_PC) == STOP and m.reg_read(arm.UC_ARM_REG_SP) == STACK
+        assert len(wifi_reached) == 1
+        return wifi_reached[0][1]
+
+    # Normal passthrough leaves client name untouched
+    assert call_wifi_accctrl("LumixG9Monitor") == "LumixG9Monitor"
+
+    # Toggle V-Log L (was 1 from test 2 -> becomes 0 -> becomes 1)
+    assert call_wifi_accctrl("G9M:VLOG") == "G9Monitor"
+    assert struct.unpack("<H", m.mem_read(0x06140000, 2))[0] == 0
+    assert call_wifi_accctrl("G9M:VLOG") == "G9Monitor"
+    assert struct.unpack("<H", m.mem_read(0x06140000, 2))[0] == 1
+
+    # 4K60 Bitrate -> 220 Mbps
+    assert call_wifi_accctrl("G9M:BR60:220") == "G9Monitor"
+    assert struct.unpack("<I", m.mem_read(0x0674DC78, 4))[0] == 220_000_000
+    assert struct.unpack("<I", m.mem_read(0x0674D87C, 4))[0] == 220_000_000
+
+    # Wi-Fi Live View HD Boost: 540p -> 720p -> VGA
+    assert call_wifi_accctrl("G9M:WHD:1") == "G9Monitor"
+    assert struct.unpack("<2I", m.mem_read(0x073FA074, 8)) == (960, 540)
+    assert struct.unpack("<2I", m.mem_read(0x073FA04C, 8)) == (800, 600)
+    assert call_wifi_accctrl("G9M:WHD:2") == "G9Monitor"
+    assert struct.unpack("<2I", m.mem_read(0x073FA074, 8)) == (1280, 720)
+    assert struct.unpack("<2I", m.mem_read(0x073FA04C, 8)) == (960, 720)
+    assert call_wifi_accctrl("G9M:WHD:0") == "G9Monitor"
+    assert struct.unpack("<2I", m.mem_read(0x073FA074, 8)) == (640, 360)
+
+    # Frame Guide + Tier 3 Automation START / STOP
+    assert call_wifi_accctrl("G9M:GUIDE:3") == "G9Monitor"
+    assert struct.unpack("<I", m.mem_read(0x06A70E40 + 8, 4))[0] == 3
+    assert call_wifi_accctrl("G9M:AUTO:3:2:1") == "G9Monitor"
+    au_vals = struct.unpack("<9I", m.mem_read(AUTO_STATE, 36))
+    assert au_vals[0] == 3 and au_vals[1] == 1 and au_vals[2] == 2 and au_vals[3] == 1 and au_vals[6] == 10
+    assert call_wifi_accctrl("G9M:STOP") == "G9Monitor"
+    assert struct.unpack("<I", m.mem_read(AUTO_STATE + 4, 4))[0] == 0
+    print("4. WIFI HD BOOST & IPHONE MAGIC MENU BRIDGE PASSED")
+
 print("ALL OFFLINE CORTEX-A7 VERIFICATION TESTS PASSED!")
