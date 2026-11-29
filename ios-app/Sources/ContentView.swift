@@ -207,6 +207,11 @@ struct ContentView: View {
 
             switch dial {
             case .iso:
+                HStack(spacing: 8) {
+                    choicePill("AUTO", selected: cam.isoIndex == 0) { cam.setISO(index: 0) }
+                    choicePill("i.ISO", selected: cam.isoIndex == 1) { cam.setISO(index: 1) }
+                    Spacer()
+                }
                 smoothSlider(
                     valueLabel: "ISO \(LumixCameraClient.isoValues[cam.isoIndex].uppercased())",
                     value: Binding(
@@ -216,6 +221,13 @@ struct ContentView: View {
                     range: 0...Double(LumixCameraClient.isoValues.count - 1)
                 )
             case .shutter:
+                HStack(spacing: 8) {
+                    choicePill("AUTO", selected: cam.shutterIndex == 0) { cam.setShutter(index: 0) }
+                    choicePill("1/50", selected: cam.shutterIndex == 12) { cam.setShutter(index: 12) }
+                    choicePill("1/60", selected: cam.shutterIndex == 11) { cam.setShutter(index: 11) }
+                    choicePill("1/125", selected: cam.shutterIndex == 8) { cam.setShutter(index: 8) }
+                    Spacer()
+                }
                 smoothSlider(
                     valueLabel: LumixCameraClient.shutterValues[cam.shutterIndex].label,
                     value: Binding(
@@ -225,6 +237,13 @@ struct ContentView: View {
                     range: 0...Double(LumixCameraClient.shutterValues.count - 1)
                 )
             case .aperture:
+                HStack(spacing: 8) {
+                    choicePill("AUTO", selected: cam.apertureIndex == 0) { cam.setAperture(index: 0) }
+                    choicePill("f/2.8", selected: cam.apertureIndex == 6) { cam.setAperture(index: 6) }
+                    choicePill("f/4.0", selected: cam.apertureIndex == 8) { cam.setAperture(index: 8) }
+                    choicePill("f/8.0", selected: cam.apertureIndex == 13) { cam.setAperture(index: 13) }
+                    Spacer()
+                }
                 smoothSlider(
                     valueLabel: LumixCameraClient.apertureValues[cam.apertureIndex].label,
                     value: Binding(
@@ -234,6 +253,10 @@ struct ContentView: View {
                     range: 0...Double(LumixCameraClient.apertureValues.count - 1)
                 )
             case .ev:
+                HStack(spacing: 8) {
+                    choicePill("0.0 EV", selected: cam.evIndex == 15) { cam.setEV(index: 15) }
+                    Spacer()
+                }
                 smoothSlider(
                     valueLabel: "\(LumixCameraClient.evValues[cam.evIndex].label) EV",
                     value: Binding(
@@ -271,23 +294,29 @@ struct ContentView: View {
                     }
                 }
             case .focus:
-                // Row 1: Switch cleanly between AFS / AFC / AFF / MF + Reset Touch-AF
-                HStack(spacing: 8) {
-                    ForEach(0..<LumixCameraClient.focusModes.count, id: \.self) { idx in
-                        choicePill(LumixCameraClient.focusModes[idx].label, selected: cam.focusModeIndex == idx) {
-                            cam.setFocusMode(index: idx)
+                // Row 1: AF Area Mode (1-Area / 225-Area / Face/Eye / Track / Pinpoint) + Reset AF
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(0..<LumixCameraClient.afAreas.count, id: \.self) { idx in
+                            choicePill(LumixCameraClient.afAreas[idx].label, selected: cam.afAreaIndex == idx) {
+                                cam.setAFArea(index: idx)
+                            }
                         }
-                    }
-                    Spacer()
-                    Button {
-                        haptic.selectionChanged()
-                        cam.resetTouchAF()
-                    } label: {
-                        Text("RESET AF")
-                            .font(.caption.bold())
-                            .padding(.horizontal, 12).padding(.vertical, 10)
-                            .foregroundColor(.white)
-                            .liquidGlass(in: Capsule(), tint: .blue)
+                        ForEach(0..<LumixCameraClient.focusModes.count, id: \.self) { idx in
+                            choicePill(LumixCameraClient.focusModes[idx].label, selected: cam.focusModeIndex == idx) {
+                                cam.setFocusMode(index: idx)
+                            }
+                        }
+                        Button {
+                            haptic.selectionChanged()
+                            cam.resetTouchAF()
+                        } label: {
+                            Text("RESET AF")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12).padding(.vertical, 10)
+                                .foregroundColor(.white)
+                                .liquidGlass(in: Capsule(), tint: .blue)
+                        }
                     }
                 }
                 // Row 2: Big Thumb-Friendly Manual Focus Pull + AF-ON Trigger
@@ -367,7 +396,7 @@ struct ContentView: View {
                     dockButton(.ev, value: LumixCameraClient.evValues[cam.evIndex].label)
                     dockButton(.wb, value: cam.wbModeIndex == LumixCameraClient.wbModes.count - 1 ? "\(cam.kelvin)K" : LumixCameraClient.wbModes[cam.wbModeIndex].label)
                     dockButton(.style, value: LumixCameraClient.photoStyles[cam.styleIndex].label)
-                    dockButton(.focus, value: LumixCameraClient.focusModes[cam.focusModeIndex].label)
+                    dockButton(.focus, value: LumixCameraClient.afAreas[cam.afAreaIndex].label)
                 }
             }
 

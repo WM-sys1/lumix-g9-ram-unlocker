@@ -18,17 +18,22 @@ final class LumixCameraClient: ObservableObject {
     @Published var debugLog: String = ""
 
     // Exposure & Cinema Controls (smooth slider indices)
-    @Published var isoIndex: Int = 4         // 400
-    @Published var shutterIndex: Int = 11    // 1/50
-    @Published var apertureIndex: Int = 5    // f/2.8
+    @Published var isoIndex: Int = 7         // 400 (0=auto, 1=i_iso)
+    @Published var shutterIndex: Int = 12    // 1/50 (0=auto)
+    @Published var apertureIndex: Int = 6    // f/2.8 (0=auto)
     @Published var evIndex: Int = 15         // 0.0 EV
     @Published var wbModeIndex: Int = 0      // Auto
     @Published var kelvin: Int = 5600        // 2500..10000K
     @Published var styleIndex: Int = 0       // Standard
-    @Published var focusModeIndex: Int = 0   // 0=AFS, 1=AFC, 2=AFF, 3=MF
+    @Published var focusModeIndex: Int = 0   // 0=AFS, 1=AFF, 2=AFC
+    @Published var afAreaIndex: Int = 0      // 0=1-Area, 1=225-Area, 2=Face/Eye, 3=Track, 4=Pinpoint
 
     static let focusModes: [(label: String, api: String)] = [
-        ("AFS", "afs"), ("AFC", "afc"), ("AFF", "aff"), ("MF", "mf")
+        ("AFS", "afs"), ("AFF", "aff"), ("AFC", "afc")
+    ]
+    static let afAreas: [(label: String, api: String)] = [
+        ("1-Area", "1area"), ("225-Area", "225area"), ("Face/Eye", "facedetection"),
+        ("Track", "aftracking"), ("Pinpoint", "pinpoint")
     ]
 
     // Metal Monitor Tools
@@ -43,10 +48,11 @@ final class LumixCameraClient: ObservableObject {
     @Published var focusPoint: CGPoint?
 
     static let isoValues = [
-        "auto", "100", "125", "160", "200", "250", "320", "400", "500", "640",
+        "auto", "i_iso", "100", "125", "160", "200", "250", "320", "400", "500", "640",
         "800", "1000", "1250", "1600", "2000", "2500", "3200", "4000", "5000", "6400", "12800", "25600"
     ]
     static let shutterValues: [(label: String, api: String)] = [
+        ("AUTO", "auto"),
         ("1/16000", "3584/256"), ("1/8000", "3328/256"), ("1/4000", "3072/256"),
         ("1/2000", "2816/256"), ("1/1000", "2560/256"), ("1/500", "2304/256"),
         ("1/250", "2048/256"), ("1/125", "1792/256"), ("1/100", "1707/256"),
@@ -56,6 +62,7 @@ final class LumixCameraClient: ObservableObject {
         ("1/2", "256/256"), ("1\"", "0/256"), ("2\"", "-256/256"), ("4\"", "-512/256")
     ]
     static let apertureValues: [(label: String, api: String)] = [
+        ("AUTO", "auto"),
         ("f/1.2", "136/256"), ("f/1.4", "256/256"), ("f/1.7", "392/256"),
         ("f/2.0", "512/256"), ("f/2.5", "683/256"), ("f/2.8", "768/256"),
         ("f/3.5", "939/256"), ("f/4.0", "1024/256"), ("f/4.5", "1109/256"),
@@ -276,21 +283,14 @@ final class LumixCameraClient: ObservableObject {
 
     // --- Focus & Capture ---
     func touchFocus(normalized: CGPoint) {
+        guard connected else { return }
         focusPoint = normalized
         let x = max(1, min(999, Int((normalized.x * 1000.0).rounded())))
         let y = max(1, min(999, Int((normalized.y * 1000.0).rounded())))
         Task {
-            // Panasonic DC-G9 Touch-AF expects touch-down (value2=on) followed by touch-up (value2=off)
-            let r1 = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)&value2=on")
-            appendLog("touch on \(x)/\(y) -> \((r1 ?? "nil").prefix(50))")
-            try? await Task.sleep(nanoseconds: 70_000_000)
-            let r2 = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)&value2=off")
-            appendLog("touch off -> \((r2 ?? "nil").prefix(50))")
-            if (r1 ?? "").contains("err_") {
-                let r3 = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)")
-                appendLog("touch fallback -> \((r3 ?? "nil").prefix(50))")
-            }
-            _ = try? await cgi("mode=camcmd&value=oneshot_af")
+            // DC-G9 advertises <camspec>touch_command_auto</camspec>: send a SINGLE touch command (no value2/oneshot_af spam!)
+            let r = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)")
+            appendLog("touch \(x)/\(y) -> \((r ?? "nil").prefix(60))")
         }
         Task {
             try? await Task.sleep(nanoseconds: 1_400_000_000)
@@ -298,39 +298,40 @@ final class LumixCameraClient: ObservableObject {
         }
     }
 
+    func setAFArea(index: Int) {
+        afAreaIndex = max(0, min(Self.afAreas.count - 1, index))
+        let api = Self.afAreas[afAreaIndex].api
+        Task {
+            let r = try? await cgi("mode=setsetting&type=afmode&value=\(api)")
+            appendLog("afmode=\(api) -> \((r ?? "nil").prefix(60))")
+        }
+    }
+
     func setFocusMode(index: Int) {
         focusModeIndex = max(0, min(Self.focusModes.count - 1, index))
         let api = Self.focusModes[focusModeIndex].api
         Task {
-            let r1 = try? await cgi("mode=setsetting&type=focusmode&value=\(api)")
-            appendLog("focusmode=\(api) -> \((r1 ?? "nil").prefix(50))")
-            if (r1 ?? "").contains("err_") && api != "mf" {
-                let r2 = try? await cgi("mode=setsetting&type=focusmode2&value=\(api)")
-                appendLog("focusmode2=\(api) -> \((r2 ?? "nil").prefix(50))")
-            }
-            if api != "mf" {
-                _ = try? await cgi("mode=camcmd&value=oneshot_af")
+            let r1 = try? await cgi("mode=setsetting&type=focusmode2&value=\(api)")
+            appendLog("focusmode2=\(api) -> \((r1 ?? "nil").prefix(60))")
+            if (r1 ?? "").contains("err_") {
+                let r2 = try? await cgi("mode=setsetting&type=focusmode&value=\(api)")
+                appendLog("focusmode=\(api) -> \((r2 ?? "nil").prefix(60))")
             }
         }
     }
 
     func focusStep(_ cmd: String) {
-        // Panasonic G9 accepts tele-fast/tele-normal/wide-normal/wide-fast via camctrl type=focus
-        focusModeIndex = 3 // MF
+        // Note: On DC-G9, manual focus steps (tele-fast/tele-normal/wide-normal/wide-fast) require the camera's physical lever on MF
         Task {
             let r = try? await cgi("mode=camctrl&type=focus&value=\(cmd)")
-            appendLog("focus \(cmd) -> \((r ?? "nil").prefix(50))")
-            if (r ?? "").contains("err_") {
-                let r2 = try? await cgi("mode=camcmd&value=\(cmd)")
-                appendLog("camcmd \(cmd) -> \((r2 ?? "nil").prefix(50))")
-            }
+            appendLog("focus \(cmd) -> \((r ?? "nil").prefix(60))")
         }
     }
 
     func oneShotAF() {
         Task {
             let r = try? await cgi("mode=camcmd&value=oneshot_af")
-            appendLog("oneshot_af -> \((r ?? "nil").prefix(50))")
+            appendLog("oneshot_af -> \((r ?? "nil").prefix(60))")
         }
     }
 
@@ -338,8 +339,7 @@ final class LumixCameraClient: ObservableObject {
         focusPoint = nil
         Task {
             let r = try? await cgi("mode=camctrl&type=touch_release")
-            appendLog("touch_release -> \((r ?? "nil").prefix(50))")
-            _ = try? await cgi("mode=camcmd&value=oneshot_af")
+            appendLog("touch_release -> \((r ?? "nil").prefix(60))")
         }
     }
 
