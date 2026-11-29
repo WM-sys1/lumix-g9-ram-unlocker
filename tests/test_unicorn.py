@@ -193,12 +193,12 @@ flip_osd(100)
 assert struct.unpack("<I", m.mem_read(0x8C9D9800 + (89 * 1280 + 360) * 4, 4))[0] != 0
 print("2. LIVE-VIEW OSD FRAME GUIDES PASSED")
 
-# Verify Native AUTO-STK (mode 5)
-m.mem_write(AUTO_STATE, struct.pack("<9I", 5, 1, 0, 0, 0, 0, 7, 500, 0))
+# Verify Native AUTO-STK (mode 5) with verified 0x60 shutter code & 30Hz flip timer
+m.mem_write(AUTO_STATE, struct.pack("<9I", 5, 1, 0, 0, 0, 0, 7, 1, 0))
 auto_dispatches.clear()
-for t in range(500, 520):
+for t in range(1, 420):
     flip_osd(t)
-assert [k for (_, k, _) in auto_dispatches] == [0x0C, 0x08, 0x05, 0x15, 0x07, 0x03, 0x07]
+assert [k for (_, k, _) in auto_dispatches] == [0x60, 0x08, 0x05, 0x15, 0x07, 0x03, 0x07]
 print("3. TIER 3 NATIVE AUTO-STK PASSED")
 
 # 4. Wi-Fi Live View HD Boost + iPhone Magic Menu Bridge (Netmw_set_wlv_accctrl @ 0x077C5FBC)

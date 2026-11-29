@@ -38,6 +38,8 @@
 #define OSD_H            480u
 #define UI_KEY_GRP       0x0f000002u
 #define KEY_PRESS_GRP    0x0f000003u
+#define KEY_SHUTTER_HALF 0x5fu /* live-verified G9 shutter half-press */
+#define KEY_SHUTTER_FULL 0x60u /* live-verified G9 shutter full-press (take photo) */
 #define MENU_X           80u
 #define MENU_Y           14u
 #define MENU_W           560u
@@ -902,11 +904,11 @@ static void osd_hook_c(const uint32_t *req) {
         }
     }
 
-    /* Tier 3: Non-blocking Cinema & Photo Automation Engine (1Hz wall-clock + OSD flip driven) */
+    /* Tier 3: Non-blocking Cinema & Photo Automation Engine (30Hz OSD flip driven — works in all modes!) */
     if (au->running && !os->menu_open) {
         static const uint32_t intervals[8] = { 2u, 5u, 10u, 30u, 60u, 120u, 180u, 300u };
-        uint32_t iv = intervals[au->interval_idx & 7u];
-        uint32_t now = *(volatile uint32_t *)CLOCK_1HZ_ADDR;
+        uint32_t iv_flips = intervals[au->interval_idx & 7u] * 30u;
+        uint32_t now = os->flips;
         uint32_t fkey = au->focus_dir ? 0x31u : 0x32u; /* 0x31=NEAR, 0x32=FAR */
 
         if (au->mode == 4u) {
@@ -920,57 +922,69 @@ static void osd_hook_c(const uint32_t *req) {
             }
         } else if ((int32_t)(now - au->next_tick) >= 0) {
             if (au->mode == 1u) {
-                /* Timelapse / Intervalometer */
-                if (au->done < au->target) {
-                    fsm_send(KEY_PRESS_GRP, 0x0cu, 0u); /* KEY_SHUTTER_FULL */
-                    au->done++;
-                    if (au->done >= au->target) au->running = 0u;
-                    else au->next_tick = now + iv;
+                /* Timelapse / Intervalometer (Half-Press 0x5F -> Full-Press 0x60) */
+                if (au->phase == 0u) {
+                    if (au->done < au->target) {
+                        fsm_send(KEY_PRESS_GRP, KEY_SHUTTER_HALF, 0u);
+                        au->phase = 1u;
+                        au->next_tick = now + 4u;
+                    } else {
+                        au->running = 0u;
+                    }
                 } else {
-                    au->running = 0u;
+                    fsm_send(KEY_PRESS_GRP, KEY_SHUTTER_FULL, 0u);
+                    au->done++;
+                    au->phase = 0u;
+                    if (au->done >= au->target) au->running = 0u;
+                    else au->next_tick = now + iv_flips;
                 }
             } else if (au->mode == 2u) {
                 /* Multi-Minute Astro Bulb Sequencer (phase 0=start bulb, phase 1=end bulb + 3s cool) */
                 if (au->phase == 0u) {
                     if (au->done < au->target) {
-                        fsm_send(KEY_PRESS_GRP, 0x0cu, 0u); /* start bulb */
+                        fsm_send(KEY_PRESS_GRP, KEY_SHUTTER_HALF, 0u);
+                        fsm_send(KEY_PRESS_GRP, KEY_SHUTTER_FULL, 0u);
                         au->phase = 1u;
-                        au->next_tick = now + iv;
+                        au->next_tick = now + iv_flips;
                     } else {
                         au->running = 0u;
                     }
                 } else {
-                    fsm_send(KEY_PRESS_GRP, 0x0cu, 0u); /* stop bulb */
+                    fsm_send(KEY_PRESS_GRP, KEY_SHUTTER_FULL, 0u); /* stop bulb */
                     au->done++;
                     au->phase = 0u;
                     if (au->done >= au->target) au->running = 0u;
-                    else au->next_tick = now + 3u; /* 3s sensor cooling gap */
+                    else au->next_tick = now + 90u; /* 3s sensor cooling gap */
                 }
             } else if (au->mode == 3u) {
-                /* RAW Focus Stacking (phase 0=shoot RAW, phase 1=step focus motor) */
+                /* RAW Focus Stacking with Hot-Shoe Flash support (Half 0x5F -> Full 0x60 -> Flash Recycle -> Step Focus) */
                 if (au->phase == 0u) {
                     if (au->done < au->target) {
-                        fsm_send(KEY_PRESS_GRP, 0x0cu, 0u); /* capture RAW */
-                        au->done++;
-                        if (au->done >= au->target) {
-                            au->running = 0u;
-                            au->phase = 0u;
-                        } else {
-                            au->phase = 1u;
-                            au->next_tick = now + iv; /* uses INTERVAL/DUR: 2S=20MP RAW, 10S=80MP High-Res! */
-                        }
+                        fsm_send(KEY_PRESS_GRP, KEY_SHUTTER_HALF, 0u);
+                        au->phase = 1u;
+                        au->next_tick = now + 4u;
                     } else {
                         au->running = 0u;
+                    }
+                } else if (au->phase == 1u) {
+                    fsm_send(KEY_PRESS_GRP, KEY_SHUTTER_FULL, 0u);
+                    au->done++;
+                    if (au->done >= au->target) {
+                        au->running = 0u;
+                        au->phase = 0u;
+                    } else {
+                        au->phase = 2u;
+                        au->next_tick = now + iv_flips; /* 2S/5S flash recycle or 10S for 80MP High-Res */
                     }
                 } else {
                     fsm_send(KEY_PRESS_GRP, fkey, 0u); /* step focus */
                     au->phase = 0u;
-                    au->next_tick = now + 1u;
+                    au->next_tick = now + 15u; /* ~0.5s motor settle */
                 }
             } else if (au->mode == 5u) {
                 /* Native G9 1-Click Auto Focus Stacking (Post Focus 6K sweep -> Playback -> Fn1 -> Auto Merging -> Left(Yes) -> Set) */
-                static const uint8_t astk_keys[7]  = { 0x0cu, 0x08u, 0x05u, 0x15u, 0x07u, 0x03u, 0x07u };
-                static const uint8_t astk_waits[7] = { 5u,    2u,    2u,    1u,    1u,    1u,    0u    };
+                static const uint8_t astk_keys[7]  = { KEY_SHUTTER_FULL, 0x08u, 0x05u, 0x15u, 0x07u, 0x03u, 0x07u };
+                static const uint8_t astk_waits[7] = { 150u, 60u, 60u, 30u, 30u, 30u, 0u };
                 uint32_t ph = au->phase;
                 if (ph < 7u) {
                     fsm_send(KEY_PRESS_GRP, astk_keys[ph], 0u);
@@ -1470,7 +1484,7 @@ static void menu_toggle_item(int dir) {
                     au->done = 0u;
                     au->phase = 0u;
                     au->target = (au->mode == 5u) ? 7u : preset_cnts[au->count_idx < 7u ? au->count_idx : 0u];
-                    au->next_tick = *(volatile uint32_t *)CLOCK_1HZ_ADDR + 1u;
+                    au->next_tick = os->flips + 20u;
                     au->running = 1u;
                     os->menu_open = 0u; /* close menu so user sees live progress pill! */
                 }
