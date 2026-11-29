@@ -2,289 +2,544 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lumix DC-G9 Web RAM Unlocker (v2.7)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Lumix G9 Unlocker</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='24' fill='%23151515'/%3E%3Crect x='22' y='34' width='64' height='42' rx='5' fill='none' stroke='%23C1C1C1' stroke-width='4'/%3E%3Ccircle cx='54' cy='55' r='11' fill='none' stroke='%23C1C1C1' stroke-width='3.5'/%3E%3Ccircle cx='74' cy='43' r='4.5' fill='%23C82333'/%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --border: #233044;
-    --text: #e5edf7;
-    --muted: #8fa1b9;
-    --accent: #3b82f6;
-    --accent-hover: #2563eb;
-    --green: #22c55e;
-    --amber: #f59e0b;
-    --red: #ef4444;
+    --board:   #0B0B0B;
+    --ground:  #0E0E0E;
+    --surface: #151515;
+    --panel:   #1C1C1C;
+    --hover:   #242424;
+    --border:  #2A2A2A;
+    --edge:    #6A6A6A;
+    --dim:     #929292;
+    --light:   #C4C4C4;
+    --needle:  #EFEFEF;
+    --signal:  #C82333;
+    --signal-h:#DF2B3D;
+    --ok:      #34C759;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
+
   * { box-sizing: border-box; }
-  body {
+  html, body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.5;
-    padding: 28px 16px 64px;
+    padding: 0;
+    min-height: 100%;
+    background: var(--board);
+    color: var(--light);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 780px; margin: 0 auto; }
-  h1 { margin: 0 0 6px; font-size: 1.75rem; letter-spacing: -0.02em; }
-  h2 { margin: 0 0 4px; font-size: 1.1rem; }
-  .sub { color: var(--muted); font-size: 0.92rem; margin: 0 0 14px; }
-  .banner {
-    background: rgba(34, 197, 94, 0.1);
-    border: 1px solid rgba(34, 197, 94, 0.35);
-    border-radius: 10px;
-    padding: 12px 14px;
-    font-size: 0.9rem;
-    margin-bottom: 12px;
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
   }
-  .banner.warn {
-    background: rgba(245, 158, 11, 0.1);
-    border-color: rgba(245, 158, 11, 0.35);
-    color: #fde68a;
+  .app {
+    width: 100%;
+    max-width: 440px;
+    min-height: 100dvh;
+    background: var(--ground);
+    display: flex;
+    flex-direction: column;
   }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 18px 20px;
-    margin-bottom: 16px;
+  @media (min-width: 520px) {
+    body { padding: 32px 16px; align-items: center; }
+    .app {
+      min-height: 700px;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid var(--hover);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
   }
-  .group {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 14px;
-    margin: 10px 0;
+
+  header {
+    background: var(--panel);
+    padding: 18px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
   }
-  .group-title {
-    font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--muted);
-    margin-bottom: 8px;
+  .brand {
+    font-size: 18px;
     font-weight: 600;
+    color: var(--needle);
+    letter-spacing: -0.015em;
+    margin: 0;
   }
-  label.chk {
+  .brand span {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--dim);
+    margin-left: 6px;
+  }
+  .status {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 6px 0;
-    font-size: 0.92rem;
-    cursor: pointer;
+    font-size: 13px;
+    color: var(--dim);
   }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 14px; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
-  select, input[type="number"] {
-    background: #0d131d;
-    color: var(--text);
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--edge);
+    flex-shrink: 0;
+  }
+  .dot.ready { background: var(--ok); }
+  .dot.busy { background: #F5A623; }
+  .dot.armed { background: var(--signal); }
+  .status.ready { color: var(--needle); }
+  .status.armed { color: var(--needle); font-weight: 500; }
+
+  .stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 16px;
+  }
+  .hidden { display: none !important; }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 32px 24px 18px;
+  }
+  .hero-title {
+    margin: 18px 0 0;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--needle);
+    letter-spacing: -0.015em;
+  }
+  .hero-sub {
+    margin: 8px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--dim);
+    max-width: 340px;
+  }
+
+  .card {
+    background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 6px 10px;
-    font-size: 0.9rem;
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin: 0 20px 14px;
+  }
+  .step-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .step-row + .step-row { margin-top: 14px; }
+  .step-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--hover);
+    color: var(--needle);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .step-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--needle);
+  }
+  .step-desc {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--dim);
+    line-height: 1.45;
+  }
+
+  .pill-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    margin: 14px 20px 16px;
+  }
+  .tag {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--light);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 10px;
+  }
+
+  .actions {
+    padding: 4px 20px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .btn-row {
+    display: flex;
+    gap: 8px;
   }
   button {
-    background: #1e293b;
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 9px 15px;
-    font-size: 0.92rem;
+    font: inherit;
+    font-size: 14px;
     font-weight: 600;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--needle);
+    padding: 13px 16px;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: background 0.14s, opacity 0.14s;
+    width: 100%;
   }
-  button:hover:not(:disabled) { background: #29384f; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary:hover:not(:disabled) { background: var(--accent-hover); }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    background: #1e293b;
-    color: var(--muted);
+  button:hover:not(:disabled) { background: var(--hover); }
+  button.primary {
+    background: var(--needle);
+    color: #0B0B0B;
+    border-color: var(--needle);
   }
-  .pill.ok { background: rgba(34, 197, 94, 0.15); color: #4ade80; }
-  progress { width: 100%; height: 10px; margin-top: 10px; accent-color: var(--accent); display: none; }
-  .status-box {
-    margin-top: 10px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #0d131d;
-    border: 1px solid var(--border);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.84rem;
-    white-space: pre-wrap;
+  button.primary:hover:not(:disabled) { background: #FFFFFF; }
+  button.signal {
+    background: var(--signal);
+    color: #FFFFFF;
+    border-color: var(--signal);
+  }
+  button.signal:hover:not(:disabled) { background: var(--signal-h); }
+  button.small {
+    font-size: 12.5px;
+    padding: 9px 12px;
+    border-radius: 10px;
+  }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .progress-wrap {
+    margin: 0 20px 14px;
     display: none;
   }
-  .ok-text { color: #4ade80; font-weight: 600; font-size: 0.9rem; }
-  .err-text { color: #f87171; font-weight: 600; font-size: 0.9rem; }
-  details { margin-top: 10px; }
-  summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; font-weight: 600; }
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--dim);
+    margin-bottom: 6px;
+    font-family: var(--mono);
+  }
+  progress {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    overflow: hidden;
+    appearance: none;
+    border: none;
+    background: var(--hover);
+  }
+  progress::-webkit-progress-bar { background: var(--hover); border-radius: 999px; }
+  progress::-webkit-progress-value { background: var(--signal); border-radius: 999px; }
+
+  .notice {
+    margin: 0 20px 14px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--light);
+  }
+  .notice.ok { border-color: rgba(52, 199, 89, 0.45); color: #8CE9A2; }
+  .notice.err { border-color: rgba(200, 35, 51, 0.6); color: #FF8A95; }
+  .notice.warn { border-color: rgba(245, 166, 35, 0.45); color: #FFD280; }
+
+  details {
+    margin: 0 20px 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  summary {
+    cursor: pointer;
+    padding: 12px 15px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--light);
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--dim); font-family: var(--mono); font-size: 15px; }
+  details[open] summary::after { content: "−"; }
+  .drawer-body {
+    padding: 2px 15px 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  label.chk {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 9px 0;
+    font-size: 12.5px;
+    color: var(--light);
+    cursor: pointer;
+  }
+  input[type="checkbox"] { accent-color: var(--signal); width: 15px; height: 15px; flex-shrink: 0; }
+  .field-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 10px 0;
+    font-size: 12.5px;
+    color: var(--dim);
+  }
+  select, input[type="text"] {
+    background: var(--ground);
+    color: var(--needle);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 12.5px;
+  }
+  .sub-head {
+    margin: 12px 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--dim);
+  }
+  #statusBox {
+    background: var(--ground);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    margin: 0 20px 12px;
+    display: none;
+  }
   #log {
-    margin-top: 8px;
-    height: 150px;
-    overflow-y: auto;
-    background: #080c12;
+    background: var(--ground);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 10px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.78rem;
-    color: #93c5fd;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.45;
+    max-height: 160px;
+    overflow-y: auto;
     white-space: pre-wrap;
+    color: var(--dim);
+    margin-top: 8px;
   }
-  a { color: #60a5fa; text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  footer { margin-top: 24px; color: var(--muted); font-size: 0.84rem; text-align: center; }
+
+  footer {
+    margin-top: auto;
+    padding: 14px 20px 18px;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--dim);
+    border-top: 1px solid var(--border);
+    line-height: 1.6;
+  }
+  footer a { color: var(--light); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>Lumix DC-G9 Web RAM Unlocker</h1>
-  <p class="sub">Zero-install WebUSB unlocker &amp; SD card configurator for the original <strong>Panasonic Lumix DC-G9 (firmware v2.7)</strong>. Works in Chrome, Edge, and Brave on macOS, Windows, Linux, and ChromeOS.</p>
+<div class="app">
+  <header>
+    <h1 class="brand">G9 Unlocker <span>v2.7</span></h1>
+    <div class="status" id="usbStatus">
+      <span class="dot" id="usbDot"></span>
+      <span id="usbLabel">Not connected</span>
+    </div>
+  </header>
 
-  <div class="banner">
-    <strong>100% Volatile RAM-Only — Zero Permanent Brick Risk.</strong> Nothing is ever written to NAND flash, EEPROM, or NVRAM. Turning the camera <strong>OFF</strong> (or removing the battery) instantly restores 100% stock firmware.
-  </div>
-  <div class="banner warn" id="browserWarn" style="display:none;"></div>
-  <div class="banner warn">
-    <strong>Work in Progress:</strong> Some newer features (Page 2 automation modes, 80MP focus stacking) are early WIP and may have quirks. Test before relying on it for critical shoots.
-  </div>
-
-  <!-- Step 1: Prepare SD Card -->
-  <div class="card">
-    <h2>1. Prepare SD Card <span style="font-weight:400;color:var(--muted);font-size:0.9rem;">(One-Time Setup)</span></h2>
-    <p class="sub">Choose your unlocks, frame guides, and Magic Menu options, then write <code>\PRIVATE\G9_MOD\PAYLOAD.BIN</code> and <code>SCRIPT.TXT</code> directly to your SD card.</p>
-
-    <div class="group">
-      <div class="group-title">Core Unlocks</div>
-      <label class="chk"><input type="checkbox" id="vlog" checked> V-Log L + View Assist + Waveform Monitor</label>
-      <label class="chk"><input type="checkbox" id="nolimit" checked> Remove 10-min 4K60 &amp; 29m59s recording limits</label>
-      <label class="chk"><input type="checkbox" id="hevcVlog" checked> V-Log L &amp; all Photo Styles in 10-bit HEVC</label>
-      <label class="chk"><input type="checkbox" id="lutAll" checked> Unlock Hardware 3D LUT View Assist in all Photo Styles</label>
+  <main class="stage">
+    <div class="hero">
+      <svg width="64" height="48" viewBox="0 0 64 48" fill="none" aria-hidden="true">
+        <path d="M22 8L25 4H39L42 8H54C57.3 8 60 10.7 60 14V38C60 41.3 57.3 44 54 44H10C6.7 44 4 41.3 4 38V14C4 10.7 6.7 8 10 8H22Z" stroke="#C4C4C4" stroke-width="2.4"/>
+        <circle cx="32" cy="26" r="10.5" stroke="#EFEFEF" stroke-width="2.4"/>
+        <circle cx="32" cy="26" r="4" stroke="#6A6A6A" stroke-width="1.8"/>
+        <circle cx="51" cy="16" r="3" fill="#C82333"/>
+      </svg>
+      <h2 class="hero-title" id="heroTitle">Unlock your Lumix DC-G9</h2>
+      <p class="hero-sub" id="heroSub">100% volatile RAM-only · Zero SD card needed · Zero camera menus · Power off to restore stock.</p>
     </div>
 
-    <div class="group">
-      <div class="group-title">ALL-Intra 10-bit 4:2:2 Modes</div>
-      <div class="grid2">
+    <div class="pill-list">
+      <span class="tag">V-Log L</span>
+      <span class="tag">Unlimited Rec</span>
+      <span class="tag">400M ALL-I</span>
+      <span class="tag">All-Mode 3D LUT</span>
+      <span class="tag">2-Page Magic Menu</span>
+    </div>
+
+    <div class="notice warn hidden" id="browserWarn"></div>
+
+    <!-- Clean 3-step guide (collapses automatically once connected) -->
+    <div class="card" id="guideCard">
+      <div class="step-row">
+        <div class="step-num">1</div>
+        <div>
+          <p class="step-title">Boot into Service Mode</p>
+          <p class="step-desc">Set Mode Dial to <strong>P</strong> and Drive Dial to <strong>Single</strong>. Hold <strong>Playback + AF/AE LOCK</strong> while switching the G9 <strong>ON</strong>.</p>
+        </div>
+      </div>
+      <div class="step-row">
+        <div class="step-num">2</div>
+        <div>
+          <p class="step-title">Connect USB</p>
+          <p class="step-desc">Plug the G9 into your computer or Android phone (Chrome / Edge / Brave).</p>
+        </div>
+      </div>
+      <div class="step-row">
+        <div class="step-num">3</div>
+        <div>
+          <p class="step-title">1-Click Auto-Run</p>
+          <p class="step-desc">Uploads directly to RAM (~12s) and activates automatically. Just unplug and shoot.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Action Buttons -->
+    <div class="actions">
+      <button class="primary" id="btnConnect">Connect DC-G9</button>
+      <button class="signal hidden" id="btnInjectRamOnly">Unlock G9 Now (Auto-Run · ~12s)</button>
+      <div class="btn-row hidden" id="connectedSecondary">
+        <button class="small" id="btnInjectSD">SD-Card Mode (3s)</button>
+        <button class="small" id="btnStatus">Check Status</button>
+      </div>
+    </div>
+
+    <!-- Progress Bar -->
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-meta">
+        <span id="progLabel">Uploading to RAM…</span>
+        <span id="progPct">0%</span>
+      </div>
+      <progress id="injectProg" value="0" max="100"></progress>
+    </div>
+
+    <!-- Result / Error Banner -->
+    <div class="notice hidden" id="injectMsg"></div>
+    <div id="statusBox"></div>
+
+    <!-- Collapsible Drawer 1: Customize Unlocks & Guides -->
+    <details>
+      <summary>Customize Unlocks &amp; OSD Guides</summary>
+      <div class="drawer-body">
+        <div class="sub-head">Core Unlocks</div>
+        <label class="chk"><input type="checkbox" id="vlog" checked> V-Log L + View Assist + Waveform</label>
+        <label class="chk"><input type="checkbox" id="nolimit" checked> Remove 10-min 4K60 &amp; 29m59s limits</label>
+        <label class="chk"><input type="checkbox" id="hevcVlog" checked> V-Log L &amp; all styles in 10-bit HEVC</label>
+        <label class="chk"><input type="checkbox" id="lutAll" checked> Hardware 3D LUT View Assist in all Photo Styles</label>
+
+        <div class="sub-head">ALL-Intra 10-bit 4:2:2 Modes</div>
         <label class="chk"><input type="checkbox" id="alli4k30" checked> UHD 4K 30p 400M ALL-I</label>
         <label class="chk"><input type="checkbox" id="alli4k24" checked> UHD 4K 24p 400M ALL-I</label>
         <label class="chk"><input type="checkbox" id="alliFhd60" checked> FHD 60p 200M ALL-I</label>
         <label class="chk"><input type="checkbox" id="alliFhd30" checked> FHD 30p 200M ALL-I</label>
         <label class="chk"><input type="checkbox" id="alliFhd24" checked> FHD 24p 200M ALL-I</label>
-      </div>
-    </div>
 
-    <div class="group">
-      <div class="group-title">Live-View OSD Frame Guides &amp; 2-Page Magic Menu (Tier 2 + 3 + 4)</div>
-      <div class="row" style="margin-top:0;">
-        <label>Guide:
+        <div class="sub-head">On-Camera OSD &amp; Magic Menu</div>
+        <div class="field-row">
+          <span>Frame Guide</span>
           <select id="frameGuide">
             <option value="off">Off</option>
             <option value="239">2.39:1 CinemaScope</option>
             <option value="200">2.00:1 Univisium</option>
-            <option value="185">1.85:1 Theatrical Flat</option>
-            <option value="916">9:16 Vertical (Reels)</option>
+            <option value="185">1.85:1 Flat</option>
+            <option value="916">9:16 Vertical</option>
             <option value="45">4:5 Portrait</option>
             <option value="11">1:1 Square</option>
-            <option value="thirds">Rule of Thirds (3x3)</option>
-            <option value="cross">Center Crosshair</option>
+            <option value="thirds">Rule of Thirds</option>
+            <option value="cross">Crosshair</option>
           </select>
-        </label>
-        <label>Color:
+        </div>
+        <div class="field-row">
+          <span>Guide Color</span>
           <select id="guideColor">
             <option value="0xffffffe0">Crisp White</option>
             <option value="0xffc000e0">Cinema Gold</option>
             <option value="0x00ffffe0">Electric Cyan</option>
             <option value="0xff3030e0">Tally Red</option>
           </select>
-        </label>
+        </div>
+        <label class="chk"><input type="checkbox" id="hideInMenu" checked> Auto-hide guides in Menus &amp; Playback</label>
+        <label class="chk"><input type="checkbox" id="magicMenu" checked> 2-Page Magic Menu (press WB in Live View)</label>
+        <label class="chk"><input type="checkbox" id="writeLog"> Write LOG.TXT (SD mode only)</label>
       </div>
-      <label class="chk"><input type="checkbox" id="hideInMenu" checked> Auto-hide frame guides in Menus &amp; Playback</label>
-      <label class="chk"><input type="checkbox" id="magicMenu" checked> Enable On-Camera 2-Page Magic Menu (press WB in Live View; Page 2 = Automation)</label>
-      <label class="chk"><input type="checkbox" id="writeLog" checked> Write diagnostic log to \PRIVATE\G9_MOD\LOG.TXT</label>
-    </div>
+    </details>
 
-    <div class="row">
-      <button class="primary" id="btnWriteSD">Write Files to SD Card</button>
-      <button id="btnDownloadFiles">Download PAYLOAD.BIN &amp; SCRIPT.TXT</button>
-      <span id="sdStatus"></span>
-    </div>
-  </div>
-
-  <!-- Step 2: Connect & Inject via WebUSB -->
-  <div class="card">
-    <h2>2. Connect DC-G9 &amp; Inject Loader into RAM <span style="font-weight:400;color:var(--muted);font-size:0.9rem;">(After Each Cold Boot)</span></h2>
-    <p class="sub">Put SD card in Slot 1, set Mode Dial to <strong>P</strong> &amp; Drive Dial to <strong>Single</strong>, hold <strong>Playback + AF/AE LOCK</strong> while turning the G9 <strong>ON</strong>, and plug in USB.</p>
-
-    <div class="row" style="margin-top:0;">
-      <button class="primary" id="btnConnect">Connect DC-G9 (WebUSB)</button>
-      <button class="primary" id="btnInjectRamOnly" disabled>Auto-Run Direct to RAM (No SD Card)</button>
-      <button id="btnInject" disabled>Inject via SD Card (3s)</button>
-      <button id="btnStatus" disabled>Check Camera Status</button>
-      <span class="pill" id="usbPill">Not connected</span>
-    </div>
-
-    <progress id="injectProg" value="0" max="100"></progress>
-    <div id="injectMsg" style="margin-top:10px;"></div>
-    <div id="statusBox" class="status-box"></div>
-
+    <!-- Collapsible Drawer 2: Custom LUT Converter (.cube -> .VLT) -->
     <details>
-      <summary>Windows One-Time USB Driver Setup (Zadig WinUSB)</summary>
-      <p class="sub" style="margin-top:8px;">
-        On Windows, WebUSB needs the <strong>WinUSB</strong> driver bound to the G9's Service USB interface once:<br>
-        1. Boot the G9 into Service Mode (<strong>Playback + AF/AE LOCK + Power ON</strong>) and plug in USB.<br>
-        2. Download <a href="https://zadig.akeo.ie" target="_blank" rel="noopener">Zadig</a>, click <strong>Options → List All Devices</strong>, select <strong>DC-G9</strong> (USB ID <code>04DA 2370</code>), choose <strong>WinUSB</strong>, and click <strong>Install / Replace Driver</strong>.<br>
-        3. Refresh this page and click <strong>Connect DC-G9 (WebUSB)</strong>.
-      </p>
+      <summary>Custom LUT Converter (.cube → Panasonic .VLT)</summary>
+      <div class="drawer-body">
+        <p class="step-desc" style="margin:10px 0;">Convert any 17³ / 33³ / 65³ or 1D <code>.cube</code> LUT into Panasonic's 17×17×17 12-bit <code>.VLT</code> format for native G9 View Assist.</p>
+        <input type="file" id="lutFileInput" accept=".cube,.CUBE,.txt" style="font-size:12px;color:var(--light);width:100%;margin-bottom:8px;">
+        <div class="field-row">
+          <span>Filename (≤8 chars)</span>
+          <span><input type="text" id="vltFileName" value="CUSTOM01" maxlength="8" style="width:96px;text-transform:uppercase;font-family:var(--mono);"> <code>.VLT</code></span>
+        </div>
+        <div class="btn-row" style="margin-top:8px;">
+          <button class="small primary" id="btnDownloadVlt" disabled>Download .VLT</button>
+          <button class="small" id="btnWriteVltSD" disabled>Write to SD Root</button>
+        </div>
+        <p class="step-desc" id="lutStatus" style="margin-top:8px;"></p>
+      </div>
     </details>
-  </div>
 
-  <!-- Step 3: Activate -->
-  <div class="card">
-    <h2>3. Activate on Camera</h2>
-    <p class="sub" style="margin-bottom:0;">
-      1. After injection completes, open <strong>Menu → Setup (Wrench) → Activate → Import Activation Code → Yes</strong> on your G9.<br>
-      2. An <em>"activation code error"</em> popup is <strong>completely normal</strong> — it means the volatile payload has finished running.<br>
-      3. Switch to any shooting mode and press <strong>WB</strong> in Live View to open the <strong>2-Page G9 Magic Menu</strong>!
-    </p>
-  </div>
+    <!-- Collapsible Drawer 3: SD Card Kit, Windows Driver & Activity Log -->
+    <details>
+      <summary>SD Card Kit, Windows Driver &amp; Log</summary>
+      <div class="drawer-body">
+        <div class="sub-head">Optional 3-Second SD Card Mode</div>
+        <div class="btn-row" style="margin-top:6px;">
+          <button class="small" id="btnWriteSD">Write Kit to SD Card</button>
+          <button class="small" id="btnDownloadFiles">Download Files</button>
+        </div>
+        <p class="step-desc" id="sdStatus" style="margin-top:6px;"></p>
 
-  <!-- Step 4: Universal .cube -> Panasonic .VLT Converter -->
-  <div class="card">
-    <h2>4. Custom LUT Converter <span style="font-weight:400;color:var(--muted);font-size:0.9rem;">(.cube → Panasonic .VLT)</span></h2>
-    <p class="sub">Convert any standard <code>.cube</code> LUT (17³, 33³, 65³, or 1D) into Panasonic's native 17×17×17 12-bit <code>.VLT</code> format using 3D trilinear resampling, then drop it directly onto your G9 SD card root for <strong>V-Log L View Assist</strong>.</p>
-    <div class="row" style="margin-top:0;">
-      <input type="file" id="lutFileInput" accept=".cube,.CUBE,.txt" style="color:var(--text);">
-      <label style="font-size:0.86rem;color:var(--muted);">Output name (≤8 chars):
-        <input type="text" id="vltFileName" value="CUSTOM01" maxlength="8" style="width:110px;background:#0d1016;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 8px;text-transform:uppercase;font-family:monospace;">
-        <code>.VLT</code>
-      </label>
-    </div>
-    <div class="row">
-      <button class="primary" id="btnDownloadVlt" disabled>Download .VLT</button>
-      <button id="btnWriteVltSD" disabled>Write .VLT to SD Card Root</button>
-      <span id="lutStatus"></span>
-    </div>
-  </div>
+        <div class="sub-head">Windows One-Time USB Driver</div>
+        <p class="step-desc">On Windows, open <a href="https://zadig.akeo.ie" target="_blank" rel="noopener" style="color:var(--light);">Zadig</a>, enable <strong>Options → List All Devices</strong>, pick <strong>DC-G9</strong> (<code>04DA 2370</code>), and install <strong>WinUSB</strong>.</p>
 
-  <!-- Activity Log -->
-  <div class="card">
-    <details open>
-      <summary>Activity Log</summary>
-      <div id="log">Ready.</div>
+        <div class="sub-head">Activity Log</div>
+        <div id="log">Ready.</div>
+      </div>
     </details>
-  </div>
+  </main>
 
   <footer>
-    Open-source MIT project: <a href="https://github.com/anthtogs/lumix-g9-ram-unlocker" target="_blank" rel="noopener">anthtogs/lumix-g9-ram-unlocker</a>
-    &nbsp;·&nbsp; Desktop apps (with 20MP/80MP Focus Stack Merger): <a href="https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest" target="_blank" rel="noopener">Windows &amp; macOS Releases</a>
-    <br>Original DC-G9 firmware decryption credit: <a href="https://github.com/flwrgirl/lumix-g9-firmware" target="_blank" rel="noopener">flwrgirl/lumix-g9-firmware</a>
+    <a href="https://github.com/anthtogs/lumix-g9-ram-unlocker" target="_blank" rel="noopener">GitHub</a>
+    &nbsp;·&nbsp;
+    <a href="https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest" target="_blank" rel="noopener">macOS / Windows / Android</a>
+    &nbsp;·&nbsp;
+    <a href="https://github.com/flwrgirl/lumix-g9-firmware" target="_blank" rel="noopener">Firmware credit</a>
   </footer>
 </div>
 
@@ -293,24 +548,35 @@
   const VID = 0x04da, PID = 0x2370;
   const STUB_BASE = 0x06a70000;
   const HOOK_ADDR = 0x0656bc12;
-  const logEl = document.getElementById('log');
-  const usbPill = document.getElementById('usbPill');
+  const AVIO_ADDR = 0x06418bb0;
+
+  const usbStatus = document.getElementById('usbStatus');
+  const usbDot = document.getElementById('usbDot');
+  const usbLabel = document.getElementById('usbLabel');
+  const heroTitle = document.getElementById('heroTitle');
+  const heroSub = document.getElementById('heroSub');
+  const guideCard = document.getElementById('guideCard');
   const btnConnect = document.getElementById('btnConnect');
-  const btnInject = document.getElementById('btnInject');
   const btnInjectRamOnly = document.getElementById('btnInjectRamOnly');
+  const btnInjectSD = document.getElementById('btnInjectSD');
   const btnStatus = document.getElementById('btnStatus');
+  const connectedSecondary = document.getElementById('connectedSecondary');
+  const progressWrap = document.getElementById('progressWrap');
+  const progLabel = document.getElementById('progLabel');
+  const progPct = document.getElementById('progPct');
   const injectProg = document.getElementById('injectProg');
   const injectMsg = document.getElementById('injectMsg');
   const statusBox = document.getElementById('statusBox');
   const sdStatus = document.getElementById('sdStatus');
   const browserWarn = document.getElementById('browserWarn');
+  const logEl = document.getElementById('log');
 
   let device = null;
   let busy = false;
 
   if (!('usb' in navigator)) {
-    browserWarn.style.display = 'block';
-    browserWarn.innerHTML = '<strong>WebUSB is not supported in this browser.</strong> Please open this page in <strong>Google Chrome, Microsoft Edge, or Brave</strong> (or download the desktop app from <a href="https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest">Releases</a>).';
+    browserWarn.classList.remove('hidden');
+    browserWarn.innerHTML = '<strong>WebUSB requires Chrome, Edge, or Brave</strong> on desktop or Android. You can also download the native app from <a href="https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest" style="color:inherit;text-decoration:underline;">Releases</a>.';
     btnConnect.disabled = true;
   }
 
@@ -322,6 +588,36 @@
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const hex = (v, w) => '0x' + (v >>> 0).toString(16).padStart(w, '0');
+
+  function showBanner(type, text) {
+    injectMsg.className = 'notice ' + type;
+    injectMsg.textContent = text;
+  }
+
+  function setProgress(show, label, pct) {
+    progressWrap.style.display = show ? 'block' : 'none';
+    if (show) {
+      progLabel.textContent = label;
+      progPct.textContent = `${pct}%`;
+      injectProg.value = pct;
+    }
+  }
+
+  function setUIState(state, label) {
+    usbLabel.textContent = label;
+    usbDot.className = 'dot' + (state === 'ready' ? ' ready' : state === 'busy' ? ' busy' : state === 'armed' ? ' armed' : '');
+    usbStatus.className = 'status' + (state === 'ready' ? ' ready' : state === 'armed' ? ' armed' : '');
+
+    const isConn = Boolean(device);
+    btnConnect.classList.toggle('hidden', isConn);
+    guideCard.classList.toggle('hidden', isConn);
+    btnInjectRamOnly.classList.toggle('hidden', !isConn);
+    connectedSecondary.classList.toggle('hidden', !isConn);
+
+    btnInjectRamOnly.disabled = !isConn || busy;
+    btnInjectSD.disabled = !isConn || busy;
+    btnStatus.disabled = !isConn || busy;
+  }
 
   function buildScriptText() {
     const cmds = [];
@@ -353,44 +649,6 @@
     return new Uint8Array(await res.arrayBuffer());
   }
 
-  // --- Step 1: SD Card Writer ---
-  document.getElementById('btnWriteSD').addEventListener('click', async () => {
-    sdStatus.className = '';
-    sdStatus.textContent = '';
-    if (!('showDirectoryPicker' in window)) {
-      sdStatus.className = 'err-text';
-      sdStatus.textContent = 'Direct SD write requires Chrome/Edge. Use "Download PAYLOAD.BIN & SCRIPT.TXT" instead.';
-      return;
-    }
-    try {
-      const root = await window.showDirectoryPicker({ mode: 'readwrite' });
-      const payload = await fetchBinary('./PAYLOAD.BIN');
-      const script = buildScriptText();
-      const privDir = await root.getDirectoryHandle('PRIVATE', { create: true });
-      const modDir = await privDir.getDirectoryHandle('G9_MOD', { create: true });
-
-      const pf = await modDir.getFileHandle('PAYLOAD.BIN', { create: true });
-      const pw = await pf.createWritable();
-      await pw.write(payload);
-      await pw.close();
-
-      const sf = await modDir.getFileHandle('SCRIPT.TXT', { create: true });
-      const sw = await sf.createWritable();
-      await sw.write(script);
-      await sw.close();
-
-      sdStatus.className = 'ok-text';
-      sdStatus.textContent = `Wrote PAYLOAD.BIN (${payload.length} B) & SCRIPT.TXT to ${root.name}/PRIVATE/G9_MOD/`;
-      log(`SD card ready: wrote PAYLOAD.BIN (${payload.length} bytes) and SCRIPT.TXT`);
-    } catch (e) {
-      if (e.name !== 'AbortError') {
-        sdStatus.className = 'err-text';
-        sdStatus.textContent = e.message;
-        log(`SD write error: ${e.message}`);
-      }
-    }
-  });
-
   function triggerDownload(name, data) {
     const blob = new Blob([data], { type: 'application/octet-stream' });
     const a = document.createElement('a');
@@ -400,22 +658,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
-  document.getElementById('btnDownloadFiles').addEventListener('click', async () => {
-    try {
-      const payload = await fetchBinary('./PAYLOAD.BIN');
-      triggerDownload('PAYLOAD.BIN', payload);
-      await sleep(250);
-      triggerDownload('SCRIPT.TXT', new TextEncoder().encode(buildScriptText()));
-      sdStatus.className = 'ok-text';
-      sdStatus.textContent = 'Downloaded! Copy both files to \\PRIVATE\\G9_MOD\\ on your SD card.';
-      log('Downloaded PAYLOAD.BIN and SCRIPT.TXT');
-    } catch (e) {
-      sdStatus.className = 'err-text';
-      sdStatus.textContent = e.message;
-    }
-  });
-
-  // --- Step 2: WebUSB Protocol (exact port of cli/g9_ram_tool.c) ---
+  // --- WebUSB Protocol (DC-G9 Service Mode 04DA:2370) ---
   function checksum(frame) {
     let sum = 0;
     for (let i = 1; i < frame.length - 2; i++) sum = (sum + frame[i]) & 0xff;
@@ -424,11 +667,7 @@
 
   async function prepare(dir) {
     const r = await device.controlTransferOut({
-      requestType: 'vendor',
-      recipient: 'device',
-      request: 0,
-      value: 0,
-      index: dir
+      requestType: 'vendor', recipient: 'device', request: 0, value: 0, index: dir
     });
     if (r.status !== 'ok') throw new Error(`USB setup dir=${dir} failed (${r.status})`);
   }
@@ -455,25 +694,21 @@
 
     await prepare(0);
     const outRes = await device.transferOut(1, req);
-    if (outRes.status !== 'ok' || outRes.bytesWritten !== 16)
-      throw new Error(`Bulk OUT failed (${outRes.status})`);
+    if (outRes.status !== 'ok' || outRes.bytesWritten !== 16) throw new Error(`Bulk OUT failed (${outRes.status})`);
 
     await sleep(2);
 
     await prepare(1);
     const clsRes = await device.transferIn(2, 1);
-    if (clsRes.status !== 'ok' || clsRes.data.byteLength !== 1)
-      throw new Error(`Bulk IN class failed (${clsRes.status})`);
+    if (clsRes.status !== 'ok' || clsRes.data.byteLength !== 1) throw new Error(`Bulk IN class failed (${clsRes.status})`);
     const rclass = clsRes.data.getUint8(0);
     if (rclass !== 0x08) throw new Error(`Unexpected response class ${hex(rclass, 2)}`);
 
     await prepare(1);
     const repRes = await device.transferIn(2, 16);
-    if (repRes.status !== 'ok' || repRes.data.byteLength !== 16)
-      throw new Error(`Bulk IN reply failed (${repRes.status})`);
+    if (repRes.status !== 'ok' || repRes.data.byteLength !== 16) throw new Error(`Bulk IN reply failed (${repRes.status})`);
     const rep = new Uint8Array(repRes.data.buffer, repRes.data.byteOffset, 16);
-    if (rep[0] !== 0x08 || rep[2] !== 0xff || rep[3] !== 0x49 ||
-        rep[14] !== checksum(rep) || rep[15] !== 0) {
+    if (rep[0] !== 0x08 || rep[2] !== 0xff || rep[3] !== 0x49 || rep[14] !== checksum(rep) || rep[15] !== 0) {
       throw new Error('Bad 0x49 reply framing or checksum');
     }
     if (rep[4] !== (isU32 ? 1 : 0)) throw new Error(`Reply width mismatch: got ${rep[4]}`);
@@ -483,20 +718,10 @@
     return v >>> 0;
   }
 
-  function setConnected(ok, label) {
-    usbPill.className = ok ? 'pill ok' : 'pill';
-    usbPill.textContent = label;
-    btnInject.disabled = !ok || busy;
-    btnInjectRamOnly.disabled = !ok || busy;
-    btnStatus.disabled = !ok || busy;
-  }
-
   btnConnect.addEventListener('click', async () => {
-    injectMsg.textContent = '';
+    injectMsg.classList.add('hidden');
     try {
-      const dev = await navigator.usb.requestDevice({
-        filters: [{ vendorId: VID, productId: PID }]
-      });
+      const dev = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
       await dev.open();
       if (dev.configuration === null) await dev.selectConfiguration(1);
       if (dev.productName && dev.productName !== 'DC-G9') {
@@ -505,12 +730,13 @@
       }
       await dev.claimInterface(0);
       device = dev;
-      setConnected(true, 'DC-G9 Connected (04DA:2370)');
-      log(`Connected to ${dev.productName || 'DC-G9'} via WebUSB (interface 0 claimed).`);
+      heroTitle.textContent = 'DC-G9 Ready';
+      heroSub.textContent = 'Tap Unlock G9 Now to upload directly into volatile RAM and activate automatically.';
+      setUIState('ready', 'Connected');
+      log(`Connected to ${dev.productName || 'DC-G9'} (04DA:2370).`);
     } catch (e) {
       if (e.name !== 'NotFoundError') {
-        injectMsg.className = 'err-text';
-        injectMsg.textContent = e.message;
+        showBanner('err', e.message);
         log(`USB connect failed: ${e.message}`);
       }
     }
@@ -519,77 +745,21 @@
   navigator.usb?.addEventListener('disconnect', ev => {
     if (ev.device === device) {
       device = null;
-      setConnected(false, 'Disconnected');
+      heroTitle.textContent = 'Unlock your Lumix DC-G9';
+      heroSub.textContent = '100% volatile RAM-only · Zero SD card needed · Zero camera menus · Power off to restore stock.';
+      setUIState('idle', 'Not connected');
       log('DC-G9 disconnected.');
     }
   });
 
-  btnInject.addEventListener('click', async () => {
-    if (!device || busy) return;
-    busy = true;
-    setConnected(true, 'Injecting...');
-    injectProg.style.display = 'block';
-    injectProg.value = 0;
-    injectMsg.className = '';
-    injectMsg.textContent = '';
-    try {
-      const stub = await fetchBinary('./g9_loader_stub.bin');
-      if (stub.length !== 592) throw new Error(`Unexpected stub size: ${stub.length} bytes (expected 592)`);
-      const words = stub.length / 4;
-      log(`Loading 592-byte volatile SD loader stub (${words} words) to ${hex(STUB_BASE, 8)}...`);
-
-      const dv = new DataView(stub.buffer, stub.byteOffset, stub.byteLength);
-      let written = 0;
-      for (let i = 0; i < words; i++) {
-        const addr = (STUB_BASE + i * 4) >>> 0;
-        const nw = dv.getUint32(i * 4, true);
-        const before = await cmd48(false, true, addr);
-        if (before !== nw) {
-          const after = await cmd48(true, true, addr, nw);
-          if (after !== nw) throw new Error(`Readback mismatch at ${hex(addr, 8)}`);
-          written++;
-        }
-        injectProg.value = Math.round(((i + 1) / (words + 2)) * 100);
-      }
-      log(`Stub verified at ${hex(STUB_BASE, 8)} (${written} words written, ${words - written} already matched).`);
-
-      const cur = await cmd48(false, false, HOOK_ADDR);
-      if (cur === 0xf104) {
-        log(`Hook already installed at ${hex(HOOK_ADDR, 8)}.`);
-      } else if (cur === 0xb5f0) {
-        const w1 = await cmd48(true, false, HOOK_ADDR, 0xf104);
-        if (w1 !== 0xf104) throw new Error('Hook word 1 readback mismatch');
-        const cur2 = await cmd48(false, false, HOOK_ADDR + 2);
-        if (cur2 !== 0xf5ad) throw new Error(`Expected 0xf5ad at ${hex(HOOK_ADDR + 2, 8)}, got ${hex(cur2, 4)}`);
-        const w2 = await cmd48(true, false, HOOK_ADDR + 2, 0xb1f5);
-        if (w2 !== 0xb1f5) throw new Error('Hook word 2 readback mismatch');
-        log(`Installed B.W ${hex(STUB_BASE, 8)} hook at ${hex(HOOK_ADDR, 8)}.`);
-      } else {
-        throw new Error(`Unsafe hook value ${hex(cur, 4)} at ${hex(HOOK_ADDR, 8)} (expected 0xb5f0 or 0xf104). Stopped for safety.`);
-      }
-
-      injectProg.value = 100;
-      injectMsg.className = 'ok-text';
-      injectMsg.textContent = 'Done! On your G9, open Menu → Setup → Activate → Import Activation Code → Yes (an error popup is normal). Then press WB in Live View!';
-    } catch (e) {
-      injectMsg.className = 'err-text';
-      injectMsg.textContent = e.message;
-      log(`Injection error: ${e.message}`);
-    } finally {
-      busy = false;
-      setConnected(Boolean(device), device ? 'DC-G9 Connected (04DA:2370)' : 'Not connected');
-    }
-  });
-
-  // Zero-SD-Card Full RAM-Only Injection (~12-15s with fast 2ms USB pacing)
+  // --- Primary: Zero-SD + Zero-Tap Auto-Run Direct-to-RAM ---
   btnInjectRamOnly.addEventListener('click', async () => {
     if (!device || busy) return;
     busy = true;
-    setConnected(true, 'Uploading to RAM...');
-    injectProg.style.display = 'block';
-    injectProg.value = 0;
-    injectMsg.className = '';
-    injectMsg.textContent = '';
+    injectMsg.classList.add('hidden');
+    statusBox.style.display = 'none';
+    setUIState('busy', 'Unlocking…');
+    setProgress(true, 'Uploading to RAM…', 0);
     try {
       const ramStub = await fetchBinary('./g9_ram_exec_stub.bin');
       const payloadRaw = await fetchBinary('./PAYLOAD.BIN');
@@ -602,13 +772,13 @@
       scriptBlob.set(scriptBytes, 32);
 
       const chunks = [
-        { base: STUB_BASE, data: ramStub, label: 'ram_exec_stub' },
-        { base: 0x06a71000, data: payloadBody, label: 'PAYLOAD.BIN body' },
-        { base: 0x06a7ffe0, data: scriptBlob, label: 'RAM SCRIPT.TXT' }
+        { base: STUB_BASE, data: ramStub, label: 'Auto-Run stub' },
+        { base: 0x06a71000, data: payloadBody, label: 'PAYLOAD.BIN' },
+        { base: 0x06a7ffe0, data: scriptBlob, label: 'SCRIPT.TXT' }
       ];
       const totalWords = chunks.reduce((s, c) => s + ((c.data.length + 3) >> 2), 0);
       let doneWords = 0;
-      log(`Zero-SD RAM upload: ${totalWords} words (${totalWords * 4} bytes) via fast 2ms pacing...`);
+      log(`Auto-Run upload: ${totalWords * 4} bytes (${totalWords} words)…`);
 
       for (const ch of chunks) {
         const padded = new Uint8Array((ch.data.length + 3) & ~3);
@@ -621,76 +791,139 @@
           if (after !== nw) throw new Error(`Readback mismatch at ${hex(addr, 8)}`);
           doneWords++;
           if ((doneWords & 15) === 0 || doneWords === totalWords) {
-            injectProg.value = Math.round((doneWords / (totalWords + 2)) * 100);
+            setProgress(true, `Uploading ${ch.label}…`, Math.round((doneWords / (totalWords + 2)) * 100));
           }
         }
-        log(`Verified ${ch.label} (${padded.length} bytes) at ${hex(ch.base, 8)}.`);
+        log(`Verified ${ch.label} (${padded.length} B) at ${hex(ch.base, 8)}.`);
       }
 
-      // Atomic 32-bit 1-shot hook on AVIO_FB_PUBLISH (0x06418BB0) -> auto-executes in ~16ms!
-      const AVIO_ADDR = 0x06418bb0;
       const cur = await cmd48(false, true, AVIO_ADDR);
       if (cur !== 0x0004b570 && cur !== 0xb646f257) {
-        throw new Error(`Unsafe AVIO_FB_PUBLISH word ${hex(cur, 8)} (expected 0x0004b570 or 0xb646f257). Stopped for safety.`);
+        throw new Error(`Unsafe AVIO_FB_PUBLISH word ${hex(cur, 8)} (expected 0x0004b570 or 0xb646f257).`);
       }
       const after = await cmd48(true, true, AVIO_ADDR, 0xb226f257);
-      if (after !== 0xb226f257) throw new Error('AVIO_FB_PUBLISH atomic write32 readback mismatch');
-      log(`1-shot Auto-Run triggered at ${hex(AVIO_ADDR, 8)} (0x${cur.toString(16)} -> 0xb226f257).`);
+      if (after !== 0xb226f257) throw new Error('AVIO_FB_PUBLISH atomic trigger failed');
+      log(`Triggered 1-shot Auto-Run at ${hex(AVIO_ADDR, 8)}.`);
 
-      injectProg.value = 100;
-      injectMsg.className = 'ok-text';
-      injectMsg.textContent = 'Auto-Activated! Your DC-G9 is already unlocked (zero SD card, zero camera menus) — unplug USB and press WB in Live View!';
+      setProgress(true, 'Unlocked!', 100);
+      heroTitle.textContent = 'DC-G9 Unlocked';
+      heroSub.textContent = 'Unplug USB and start shooting. Press WB in Live View to open the 2-Page Magic Menu.';
+      showBanner('ok', 'Auto-Activated! All selected unlocks are live in RAM — no SD card or camera menus needed.');
+      setUIState('armed', 'Unlocked');
     } catch (e) {
-      injectMsg.className = 'err-text';
-      injectMsg.textContent = e.message;
-      log(`RAM-only upload error: ${e.message}`);
+      setProgress(false, '', 0);
+      showBanner('err', e.message);
+      log(`Auto-Run error: ${e.message}`);
+      setUIState(device ? 'ready' : 'idle', device ? 'Connected' : 'Not connected');
     } finally {
       busy = false;
-      setConnected(Boolean(device), device ? 'DC-G9 Connected (04DA:2370)' : 'Not connected');
+      btnInjectRamOnly.disabled = !device;
+      btnInjectSD.disabled = !device;
+      btnStatus.disabled = !device;
     }
   });
 
+  // --- Optional 3-Second SD Card Mode ---
+  btnInjectSD.addEventListener('click', async () => {
+    if (!device || busy) return;
+    busy = true;
+    injectMsg.classList.add('hidden');
+    setUIState('busy', 'Injecting…');
+    setProgress(true, 'Loading SD stub…', 0);
+    try {
+      const stub = await fetchBinary('./g9_loader_stub.bin');
+      const words = stub.length / 4;
+      const dv = new DataView(stub.buffer, stub.byteOffset, stub.byteLength);
+      for (let i = 0; i < words; i++) {
+        const addr = (STUB_BASE + i * 4) >>> 0;
+        const nw = dv.getUint32(i * 4, true);
+        const after = await cmd48(true, true, addr, nw);
+        if (after !== nw) throw new Error(`Readback mismatch at ${hex(addr, 8)}`);
+        setProgress(true, 'Loading SD stub…', Math.round(((i + 1) / (words + 2)) * 100));
+      }
+      const cur = await cmd48(false, false, HOOK_ADDR);
+      if (cur === 0xb5f0) {
+        if ((await cmd48(true, false, HOOK_ADDR, 0xf104)) !== 0xf104) throw new Error('Hook word 1 mismatch');
+        if ((await cmd48(false, false, HOOK_ADDR + 2)) !== 0xf5ad) throw new Error('Unexpected hook word 2');
+        if ((await cmd48(true, false, HOOK_ADDR + 2, 0xb1f5)) !== 0xb1f5) throw new Error('Hook word 2 mismatch');
+      } else if (cur !== 0xf104) {
+        throw new Error(`Unsafe hook value ${hex(cur, 4)} at ${hex(HOOK_ADDR, 8)}`);
+      }
+      setProgress(true, 'Done', 100);
+      showBanner('ok', 'SD Stub loaded! On your G9 open Menu → Setup → Activate → Import Activation Code → Yes (an error popup is normal).');
+      setUIState('armed', 'Stub Armed');
+    } catch (e) {
+      setProgress(false, '', 0);
+      showBanner('err', e.message);
+      log(`SD inject error: ${e.message}`);
+      setUIState(device ? 'ready' : 'idle', device ? 'Connected' : 'Not connected');
+    } finally {
+      busy = false;
+      btnInjectRamOnly.disabled = !device;
+      btnInjectSD.disabled = !device;
+      btnStatus.disabled = !device;
+    }
+  });
+
+  // --- Check Camera Status ---
   btnStatus.addEventListener('click', async () => {
     if (!device || busy) return;
     busy = true;
-    setConnected(true, 'Reading status...');
+    setUIState('busy', 'Checking…');
     try {
       const state  = await cmd48(false, true, 0x06a70f00);
       const counts = await cmd48(false, true, 0x06a70f04);
       const script = await cmd48(false, true, 0x06a70f08);
       const vlog   = await cmd48(false, true, 0x06140000);
-
-      const loaderMap = {
-        0x69000007: 'Loader ran cleanly',
-        0x69000002: 'No SD card / check lock tab',
-        0x69000003: 'PAYLOAD.BIN missing',
-        0x69000006: 'PAYLOAD.BIN CRC mismatch'
-      };
-      const loaderText = loaderMap[state] || `Unknown loader state (${hex(state, 8)})`;
-      const cmdText = `${counts >>> 16} succeeded, ${counts & 0xffff} failed`;
-      const scriptText = script === 0x53435250 ? 'SCRIPT.TXT executed'
-                       : script === 0x4e4f5343 ? 'SCRIPT.TXT not found'
-                       : `Unknown script state (${hex(script, 8)})`;
-      const vlogText = vlog === 1 ? 'V-Log L Active' : `V-Log L not confirmed (${hex(vlog, 8)})`;
-
+      const loaderText = state === 0x69000007 ? 'Ran cleanly' : hex(state, 8);
       statusBox.style.display = 'block';
       statusBox.textContent =
         `Loader:   ${loaderText}\n` +
-        `Commands: ${cmdText}\n` +
-        `Script:   ${scriptText}\n` +
-        `V-Log L:  ${vlogText}`;
-      log(`Status readback: ${loaderText} | ${cmdText} | ${vlogText}`);
+        `Commands: ${counts >>> 16} ok, ${counts & 0xffff} err\n` +
+        `Script:   ${script === 0x53435250 ? 'Executed' : hex(script, 8)}\n` +
+        `V-Log L:  ${vlog === 1 ? 'Active' : 'Off (' + hex(vlog, 4) + ')'}`;
+      log(`Status: ${loaderText} | ${counts >>> 16} ok | V-Log=${vlog}`);
     } catch (e) {
-      injectMsg.className = 'err-text';
-      injectMsg.textContent = e.message;
-      log(`Status error: ${e.message}`);
+      showBanner('err', e.message);
     } finally {
       busy = false;
-      setConnected(Boolean(device), device ? 'DC-G9 Connected (04DA:2370)' : 'Not connected');
+      setUIState(device ? 'ready' : 'idle', device ? 'Connected' : 'Not connected');
     }
   });
 
-  // --- Step 4: Universal .cube -> Panasonic 17^3 12-bit .VLT Converter ---
+  // --- Optional SD Card Writer ---
+  document.getElementById('btnWriteSD').addEventListener('click', async () => {
+    if (!('showDirectoryPicker' in window)) {
+      sdStatus.textContent = 'Direct SD write requires Chrome/Edge. Use Download Files instead.';
+      return;
+    }
+    try {
+      const root = await window.showDirectoryPicker({ mode: 'readwrite' });
+      const payload = await fetchBinary('./PAYLOAD.BIN');
+      const script = buildScriptText();
+      const privDir = await root.getDirectoryHandle('PRIVATE', { create: true });
+      const modDir = await privDir.getDirectoryHandle('G9_MOD', { create: true });
+      const pf = await modDir.getFileHandle('PAYLOAD.BIN', { create: true });
+      const pw = await pf.createWritable(); await pw.write(payload); await pw.close();
+      const sf = await modDir.getFileHandle('SCRIPT.TXT', { create: true });
+      const sw = await sf.createWritable(); await sw.write(script); await sw.close();
+      sdStatus.textContent = `Wrote PAYLOAD.BIN & SCRIPT.TXT to ${root.name}/PRIVATE/G9_MOD/`;
+      log(sdStatus.textContent);
+    } catch (e) {
+      if (e.name !== 'AbortError') sdStatus.textContent = e.message;
+    }
+  });
+
+  document.getElementById('btnDownloadFiles').addEventListener('click', async () => {
+    try {
+      triggerDownload('PAYLOAD.BIN', await fetchBinary('./PAYLOAD.BIN'));
+      await sleep(250);
+      triggerDownload('SCRIPT.TXT', new TextEncoder().encode(buildScriptText()));
+      sdStatus.textContent = 'Downloaded! Copy both files to \\PRIVATE\\G9_MOD\\ on your SD card.';
+    } catch (e) { sdStatus.textContent = e.message; }
+  });
+
+  // --- Universal .cube -> Panasonic 17^3 12-bit .VLT Converter ---
   const lutFileInput = document.getElementById('lutFileInput');
   const vltFileName = document.getElementById('vltFileName');
   const btnDownloadVlt = document.getElementById('btnDownloadVlt');
@@ -704,10 +937,8 @@
   }
 
   function convertCubeToPanasonicVlt(cubeText, sourceName) {
-    let size3D = 0, size1D = 0;
-    let dMin = [0, 0, 0], dMax = [1, 1, 1];
+    let size3D = 0, size1D = 0, dMin = [0, 0, 0], dMax = [1, 1, 1];
     const entries = [];
-
     for (const raw of cubeText.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line || line.startsWith('#')) continue;
@@ -722,7 +953,6 @@
         if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) entries.push([r, g, b]);
       }
     }
-
     if (size3D === 0 && size1D > 1 && entries.length >= size1D) {
       const sample1D = (v, ch) => {
         const pos = Math.max(0, Math.min(size1D - 1, v * (size1D - 1)));
@@ -742,7 +972,6 @@
       }
       return { vlt: out.join('\r\n') + '\r\n', info: `1D (${size1D}) → 17×17×17 .VLT` };
     }
-
     if (size3D === 0) {
       const cbrt = Math.round(Math.cbrt(entries.length));
       if (cbrt >= 2 && cbrt * cbrt * cbrt === entries.length) size3D = cbrt;
@@ -750,7 +979,6 @@
     if (size3D < 2 || size3D > 65 || entries.length < size3D * size3D * size3D) {
       throw new Error(`Invalid .cube LUT (size=${size3D}, entries=${entries.length})`);
     }
-
     const span = [Math.max(1e-5, dMax[0] - dMin[0]), Math.max(1e-5, dMax[1] - dMin[1]), Math.max(1e-5, dMax[2] - dMin[2])];
     const at = (r, g, b) => entries[r + size3D * (g + size3D * b)];
     const trilinear = (rf, gf, bf) => {
@@ -768,49 +996,38 @@
         const c10 = c010[k] + (c110[k] - c010[k]) * dx;
         const c01 = c001[k] + (c101[k] - c001[k]) * dx;
         const c11 = c011[k] + (c111[k] - c011[k]) * dx;
-        const c0 = c00 + (c10 - c00) * dy;
-        const c1 = c01 + (c11 - c01) * dy;
-        res[k] = c0 + (c1 - c0) * dz;
+        res[k] = (c00 + (c10 - c00) * dy) + ((c01 + (c11 - c01) * dy) - (c00 + (c10 - c00) * dy)) * dz;
       }
       return res;
     };
-
     const out = [`#Panasonic VLT File`, `#Converted from ${sourceName} (${size3D}x${size3D}x${size3D})`, `LUT_3D_SIZE 17`];
     for (let bi = 0; bi < 17; bi++) {
       for (let gi = 0; gi < 17; gi++) {
         for (let ri = 0; ri < 17; ri++) {
           const [r, g, b] = trilinear(ri / 16, gi / 16, bi / 16);
-          const ro = Math.max(0, Math.min(4095, Math.round(r * 4095)));
-          const go = Math.max(0, Math.min(4095, Math.round(g * 4095)));
-          const bo = Math.max(0, Math.min(4095, Math.round(b * 4095)));
-          out.push(`${ro} ${go} ${bo}`);
+          out.push(`${Math.max(0, Math.min(4095, Math.round(r * 4095)))} ${Math.max(0, Math.min(4095, Math.round(g * 4095)))} ${Math.max(0, Math.min(4095, Math.round(b * 4095)))}`);
         }
       }
     }
-    return { vlt: out.join('\r\n') + '\r\n', info: `${size3D}×${size3D}×${size3D} .cube → 17×17×17 .VLT (4,913 entries)` };
+    return { vlt: out.join('\r\n') + '\r\n', info: `${size3D}×${size3D}×${size3D} .cube → 17×17×17 .VLT` };
   }
 
   lutFileInput.addEventListener('change', async () => {
     const file = lutFileInput.files && lutFileInput.files[0];
     if (!file) return;
-    lutStatus.className = '';
     try {
-      const base = file.name.replace(/\.[^.]+$/, '').toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 8) || 'CUSTOM01';
-      vltFileName.value = base;
+      vltFileName.value = file.name.replace(/\.[^.]+$/, '').toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 8) || 'CUSTOM01';
       const { vlt, info } = convertCubeToPanasonicVlt(await file.text(), file.name);
       convertedVltText = vlt;
       btnDownloadVlt.disabled = false;
       btnWriteVltSD.disabled = false;
-      lutStatus.className = 'ok-text';
       lutStatus.textContent = `Ready: ${info}`;
-      log(`Converted LUT ${file.name} (${info})`);
+      log(`Converted ${file.name} (${info})`);
     } catch (e) {
       convertedVltText = null;
       btnDownloadVlt.disabled = true;
       btnWriteVltSD.disabled = true;
-      lutStatus.className = 'err-text';
       lutStatus.textContent = e.message;
-      log(`LUT convert error: ${e.message}`);
     }
   });
 
@@ -818,35 +1035,19 @@
     if (!convertedVltText) return;
     const fname = sanitizeVltName(vltFileName.value);
     triggerDownload(fname, new TextEncoder().encode(convertedVltText));
-    lutStatus.className = 'ok-text';
-    lutStatus.textContent = `Downloaded ${fname} — copy to SD card root for G9 V-Log L View Assist.`;
-    log(`Downloaded ${fname}`);
+    lutStatus.textContent = `Downloaded ${fname}`;
   });
 
   btnWriteVltSD.addEventListener('click', async () => {
     if (!convertedVltText) return;
-    if (!('showDirectoryPicker' in window)) {
-      lutStatus.className = 'err-text';
-      lutStatus.textContent = 'Direct SD write requires Chrome/Edge. Use "Download .VLT" instead.';
-      return;
-    }
+    if (!('showDirectoryPicker' in window)) { lutStatus.textContent = 'Requires Chrome/Edge. Use Download .VLT.'; return; }
     try {
       const root = await window.showDirectoryPicker({ mode: 'readwrite' });
       const fname = sanitizeVltName(vltFileName.value);
       const fh = await root.getFileHandle(fname, { create: true });
-      const w = await fh.createWritable();
-      await w.write(convertedVltText);
-      await w.close();
-      lutStatus.className = 'ok-text';
-      lutStatus.textContent = `Wrote ${fname} to ${root.name}/ (SD card root)!`;
-      log(`Wrote ${fname} to SD card root (${root.name})`);
-    } catch (e) {
-      if (e.name !== 'AbortError') {
-        lutStatus.className = 'err-text';
-        lutStatus.textContent = e.message;
-        log(`SD LUT write error: ${e.message}`);
-      }
-    }
+      const w = await fh.createWritable(); await w.write(convertedVltText); await w.close();
+      lutStatus.textContent = `Wrote ${fname} to ${root.name}/`;
+    } catch (e) { if (e.name !== 'AbortError') lutStatus.textContent = e.message; }
   });
 })();
 </script>
