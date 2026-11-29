@@ -166,6 +166,7 @@
       <label class="chk"><input type="checkbox" id="vlog" checked> V-Log L + View Assist + Waveform Monitor</label>
       <label class="chk"><input type="checkbox" id="nolimit" checked> Remove 10-min 4K60 &amp; 29m59s recording limits</label>
       <label class="chk"><input type="checkbox" id="hevcVlog" checked> V-Log L &amp; all Photo Styles in 10-bit HEVC</label>
+      <label class="chk"><input type="checkbox" id="lutAll" checked> Unlock Hardware 3D LUT View Assist in all Photo Styles</label>
     </div>
 
     <div class="group">
@@ -323,7 +324,7 @@
   function buildScriptText() {
     const cmds = [];
     const pairs = [
-      ['vlog', 'vlog on'], ['nolimit', 'nolimit on'], ['hevcVlog', 'hevc_vlog on'],
+      ['vlog', 'vlog on'], ['nolimit', 'nolimit on'], ['hevcVlog', 'hevc_vlog on'], ['lutAll', 'lut_all on'],
       ['alli4k30', 'alli_4k30 on'], ['alli4k24', 'alli_4k24 on'],
       ['alliFhd60', 'alli_fhd60 on'], ['alliFhd30', 'alli_fhd30 on'], ['alliFhd24', 'alli_fhd24 on']
     ];

@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var vlog = true
     @State private var nolimit = true
     @State private var hevcVlog = true
+    @State private var lutAllModes = true
     @State private var allI4K30 = true
     @State private var allI4K24 = true
     @State private var allIFHD60 = true
@@ -33,6 +34,7 @@ struct ContentView: View {
     private var commands: [String] {
         var result: [String] = []
         for (enabled, command) in [(vlog, "vlog on"), (nolimit, "nolimit on"), (hevcVlog, "hevc_vlog on"),
+            (lutAllModes, "lut_all on"),
             (allI4K30, "alli_4k30 on"), (allI4K24, "alli_4k24 on"), (allIFHD60, "alli_fhd60 on"),
             (allIFHD30, "alli_fhd30 on"), (allIFHD24, "alli_fhd24 on"), (anamorphic, "anamo_6k on")] {
             if enabled { result.append(command) }
@@ -82,6 +84,7 @@ struct ContentView: View {
                             Toggle("V-Log L + View Assist + Waveform Monitor", isOn: $vlog)
                             Toggle("Remove 10-min 4K60 & 29m59s recording time limits", isOn: $nolimit)
                             Toggle("V-Log L & all Photo Styles in 10-bit HEVC", isOn: $hevcVlog)
+                            Toggle("Unlock Hardware 3D LUT View Assist in all Photo Styles", isOn: $lutAllModes)
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                     }
                     GroupBox("ALL-Intra 10-bit 4:2:2 Modes") {

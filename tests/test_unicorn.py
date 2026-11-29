@@ -242,4 +242,23 @@ if (COMP_DIR / "postboot5.bin").exists():
     assert struct.unpack("<I", m.mem_read(AUTO_STATE + 4, 4))[0] == 0
     print("4. WIFI HD BOOST & IPHONE MAGIC MENU BRIDGE PASSED")
 
+# 5. All-Mode Hardware 3D LUT View Assist Unlock (0x063F47F6: 0xE013 -> 0xE02F)
+LUT_ALLMODE = 0x063F47F6
+assert struct.unpack("<H", m.mem_read(LUT_ALLMODE, 2))[0] == 0xE013
+files[r"\PRIVATE\G9_MOD\SCRIPT.TXT"] = b"lut_all on\n"
+m.reg_write(arm.UC_ARM_REG_SP, STACK)
+m.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+m.reg_write(arm.UC_ARM_REG_R0, 0x06A70F40)
+m.emu_start(PAYLOAD_ADDR | 1, STOP, count=500000)
+assert m.reg_read(arm.UC_ARM_REG_R0) == 0x00010000
+assert struct.unpack("<H", m.mem_read(LUT_ALLMODE, 2))[0] == 0xE02F
+files[r"\PRIVATE\G9_MOD\SCRIPT.TXT"] = b"lut_all off\n"
+m.reg_write(arm.UC_ARM_REG_SP, STACK)
+m.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+m.reg_write(arm.UC_ARM_REG_R0, 0x06A70F40)
+m.emu_start(PAYLOAD_ADDR | 1, STOP, count=500000)
+assert m.reg_read(arm.UC_ARM_REG_R0) == 0x00010000
+assert struct.unpack("<H", m.mem_read(LUT_ALLMODE, 2))[0] == 0xE013
+print("5. ALL-MODE HARDWARE 3D LUT VIEW ASSIST UNLOCK PASSED")
+
 print("ALL OFFLINE CORTEX-A7 VERIFICATION TESTS PASSED!")

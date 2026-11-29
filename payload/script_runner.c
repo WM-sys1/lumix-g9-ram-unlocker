@@ -20,6 +20,8 @@
 #define WIFI_LV_43_B     0x073fa060u
 #define WIFI_LV_169_A    0x073fa074u /* 640x360 16:9 Wi-Fi Live View table */
 #define WIFI_LV_169_B    0x073fa088u
+#define LUT_ALLMODE_ADDR 0x063f47f6u /* Photo Style View Assist guard: 0xe013 -> 0xe02f */
+#define SET_VLOG_VA_FN   0x063f47a8u /* set_vlog_view_assist(lut_id 0..4, lcd_en, hdmi_en) */
 #define ACTIVE_SCREEN_ID 0x081b6218u
 #define OSD_FB0_PHYS     0x0c9d9800u
 #define OSD_FB1_PHYS     0x0ce89800u
@@ -92,6 +94,7 @@ typedef struct {
     uint32_t menu_page;    /* 0=Page 1 (Core/OSD), 1=Page 2 (Tier 3 Automation) */
     uint32_t wifi_hd;      /* 0=VGA (640x360), 1=540p (960x540), 2=720p (1280x720) */
     uint32_t wifi_active;  /* 1 if Netmw_set_wlv_accctrl Wi-Fi bridge hook installed */
+    uint32_t lut_slot;     /* 0=OFF, 1=V-709(0), 2=LUT1, 3=LUT2, 4=LUT3, 5=LUT4 */
 } g9_osd_state_t;
 
 typedef struct {
@@ -179,6 +182,7 @@ static char *append_hex(char *p, uint32_t v, int digits);
 #define H_540P         0x1ce29cacu /* "540p" */
 #define H_720P         0xcac449ccu /* "720p" */
 #define H_VGA          0x7d34ddd1u /* "vga" */
+#define H_LUT_ALL      0x690409dau /* "lut_all" */
 
 /* ENTRY POINT: MUST BE FIRST FUNCTION IN .text.entry (offset 0x0 -> 0x06a71000) */
 __attribute__((section(".text.entry")))
@@ -227,6 +231,7 @@ uint32_t payload_main(const g9_api_t *api) {
         os->menu_page = 0u;   /* Page 1 */
         os->wifi_hd = 0u;     /* default: VGA 640x360 */
         os->wifi_active = 0u;
+        os->lut_slot = 0u;    /* default: OFF */
         volatile g9_auto_state_t *au = (volatile g9_auto_state_t *)AUTO_STATE_ADDR;
         au->mode = 1u;        /* T-LAPSE ready */
         au->running = 0u;
@@ -493,6 +498,13 @@ uint32_t payload_main(const g9_api_t *api) {
                     ok = apply_wifi_hd(1u, dc_clean);
                 } else if (ah == H_720P) {
                     ok = apply_wifi_hd(2u, dc_clean);
+                }
+            } else if (ch == H_LUT_ALL && next_tok(&cur, line_end, &a1, &a1_l)) {
+                uint32_t ah = fnv1a_ci(a1, a1_l);
+                if (ah == H_ON || ah == H_ONE) {
+                    ok = safe_w16(LUT_ALLMODE_ADDR, 0xe013u, 0xe02fu, dc_clean, &touched_code);
+                } else if (ah == H_OFF || ah == H_ZERO) {
+                    ok = safe_w16(LUT_ALLMODE_ADDR, 0xe02fu, 0xe013u, dc_clean, &touched_code);
                 }
             } else if (ch == H_MENU_COMBO &&
                        next_tok(&cur, line_end, &a1, &a1_l) &&
@@ -1158,7 +1170,7 @@ static void osd_draw_menu(volatile uint32_t *pix) {
         "FOCUS DIR",
         "RUN SEQUENCE",
         "MENU TRIGGER",
-        "HIDE IN MENU",
+        "LUT VIEW MODE",
         "<- BACK TO P1",
         "RELOAD SCRIPT",
         "CLOSE MENU"
@@ -1231,7 +1243,11 @@ static void osd_draw_menu(volatile uint32_t *pix) {
             } else if (i == 5u) {
                 val = trig_names[os->trig_idx & 3u]; if (!sel) vcol = C_WHITE;
             } else if (i == 6u) {
-                val = os->hide_in_menu ? "ON" : "OFF"; if (!sel && os->hide_in_menu) vcol = C_ON;
+                static const char *const lut_names[6] = {
+                    "OFF", "V-709", "LUT 1", "LUT 2", "LUT 3", "LUT 4"
+                };
+                uint32_t ls = os->lut_slot <= 5u ? os->lut_slot : 0u;
+                val = lut_names[ls]; if (!sel && ls != 0u) vcol = C_ON;
             } else if (i == 7u) {
                 val = "PAGE 1"; if (!sel) vcol = C_BORDER;
             } else if (i == 8u) {
@@ -1391,9 +1407,22 @@ static void menu_toggle_item(int dir) {
                 os->combo_k2 = os->combo_k1;
                 break;
             }
-            case 6u: /* HIDE IN MENU */
-                os->hide_in_menu ^= 1u;
+            case 6u: { /* LUT VIEW MODE (All-Mode Hardware 3D LUT Switcher!) */
+                typedef void (*set_va_fn)(uint32_t, uint32_t, uint32_t);
+                set_va_fn set_va = (set_va_fn)(SET_VLOG_VA_FN | 1u);
+                int ls = (int)os->lut_slot + dir;
+                if (ls < 0) ls = 5; if (ls > 5) ls = 0;
+                os->lut_slot = (uint32_t)ls;
+                if (ls == 0) {
+                    set_va(0u, 0u, 0u);
+                } else {
+                    /* Ensure All-Mode View Assist RAM patch is active so LUT works in every Photo Style */
+                    safe_w16(LUT_ALLMODE_ADDR, 0xe013u, 0xe02fu, dc, &tc);
+                    if (tc) ic();
+                    set_va((uint32_t)(ls - 1), 1u, 1u);
+                }
                 break;
+            }
             case 7u: /* BACK TO P1 */
                 os->menu_page = 0u;
                 os->cursor = 8u;
