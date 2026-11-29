@@ -1,0 +1,80 @@
+name: Build Android Auto-Injector APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android-app/**'
+      - 'payload/g9_loader_stub.bin'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build & sign Android 5.0+ APK (pure Android SDK)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)"
+          PLAT="$(ls -d "$SDK"/platforms/android-* | sort -V | tail -n 1)"
+          echo "Using build-tools=$BT platform=$PLAT"
+
+          BUILD="android-build"
+          rm -rf "$BUILD"
+          mkdir -p "$BUILD/res-compiled" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUILD/assets"
+          cp payload/g9_loader_stub.bin "$BUILD/assets/g9_loader_stub.bin"
+
+          # 1. Compile XML resources & link base APK
+          "$BT/aapt2" compile --dir android-app/res -o "$BUILD/res.zip"
+          "$BT/aapt2" link \
+            -I "$PLAT/android.jar" \
+            --manifest android-app/AndroidManifest.xml \
+            --java "$BUILD/gen" \
+            -A "$BUILD/assets" \
+            -o "$BUILD/unaligned.apk" \
+            "$BUILD/res.zip"
+
+          # 2. Compile Java sources -> DEX (compatible with Android 5.0 / API 21+)
+          javac --release 8 -cp "$PLAT/android.jar" -d "$BUILD/classes" \
+            android-app/src/local/lumix/g9injector/MainActivity.java \
+            "$BUILD/gen/local/lumix/g9injector/R.java"
+
+          "$BT/d8" --min-api 21 --lib "$PLAT/android.jar" --output "$BUILD/dex" \
+            $(find "$BUILD/classes" -name '*.class')
+
+          # 3. Pack classes.dex into APK, zipalign, and sign
+          (cd "$BUILD/dex" && zip -u "../unaligned.apk" classes.dex)
+          "$BT/zipalign" -f -p 4 "$BUILD/unaligned.apk" "$BUILD/aligned.apk"
+
+          keytool -genkeypair -v \
+            -keystore "$BUILD/release.jks" -storepass g9unlocker -keypass g9unlocker \
+            -alias g9injector -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=anthtogs, OU=OpenSource, O=LumixG9RAMUnlocker, L=Earth, ST=Earth, C=US"
+
+          APK="Lumix-G9-Auto-Injector-v2.0.0-Android.apk"
+          "$BT/apksigner" sign \
+            --ks "$BUILD/release.jks" --ks-pass pass:g9unlocker --key-pass pass:g9unlocker \
+            --out "$APK" "$BUILD/aligned.apk"
+
+          "$BT/apksigner" verify --verbose "$APK"
+          ls -lh "$APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumix-G9-Auto-Injector-v2.0.0-Android
+          path: Lumix-G9-Auto-Injector-v2.0.0-Android.apk
+
+      - name: Attach APK to v2.0.0 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v2.0.0 Lumix-G9-Auto-Injector-v2.0.0-Android.apk --clobber

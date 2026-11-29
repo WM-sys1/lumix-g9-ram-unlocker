@@ -11,8 +11,9 @@ A Magic-Lantern-style volatile scripting platform, live-view OSD frame guide ove
 
 **Requirements:** Original **Panasonic Lumix DC-G9** running **firmware v2.7** *(not G9 II)*, an SD card, and a USB cable.
 
-### Step 1 — Choose Web Unlocker *(Easiest — Zero Install!)* or Desktop App
+### Step 1 — Choose Web Unlocker *(Easiest — Zero Install!)*, Desktop App, or Android Auto-Injector
 - **Web Unlocker (Chrome / Edge / Brave on Mac, Windows, Linux, ChromeOS):** Open **[https://anthtogs.github.io/lumix-g9-ram-unlocker/](https://anthtogs.github.io/lumix-g9-ram-unlocker/)** — prepares your SD card AND injects into RAM right in your browser!
+- **Android Pocket Auto-Injector *(Android 5.0+ with USB-OTG — works offline in the field!)*:** Download **`Lumix-G9-Auto-Injector-v2.0.0-Android.apk`** from the **[Latest Release](https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest)**. Plug any old Android phone into your G9 in Service Mode via USB-OTG and it automatically wakes, injects the loader in ~3 seconds, and buzzes when done!
 - **Desktop Apps *(includes built-in 20MP / 80MP Focus Stack Merger)*:**
   - **Windows (x64):** Download **`Lumix-G9-RAM-Unlocker-v2.0.0-Windows-x64.zip`** from the **[Latest Release](https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest)**, unzip, and run **`LumixG9RAMUnlocker.exe`**.
   - **macOS (Apple Silicon):** Download **`Lumix-G9-RAM-Unlocker-v2.0.0-macOS-arm64.zip`** from the **[Latest Release](https://github.com/anthtogs/lumix-g9-ram-unlocker/releases/latest)**, unzip, and **Right-click → Open** (or run `xattr -dr com.apple.quarantine "Lumix G9 RAM Unlocker.app"`).
