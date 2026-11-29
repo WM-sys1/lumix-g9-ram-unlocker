@@ -1,0 +1,251 @@
+import Foundation
+import CoreGraphics
+import UIKit
+
+/// Full Panasonic Lumix DC-G9 (v2.7) Wi-Fi Live View & cam.cgi controller.
+/// Handles zero-buffer UDP MJPEG streaming, smooth debounced exposure/WB/style sliders,
+/// touch-to-AF, manual focus pull, and photo/video capture.
+@MainActor
+final class LumixCameraClient: ObservableObject {
+    @Published var cameraIP: String = "192.168.54.1"
+    @Published var connected = false
+    @Published var isRecording = false
+    @Published var latestFrame: CGImage?
+    @Published var fps: Double = 0
+    @Published var frameDeltaMs: Double = 0
+    @Published var batteryText: String = "--"
+    @Published var statusMessage: String = "Connect iPhone Wi-Fi to DC-G9, then tap Connect"
+
+    // Exposure & Cinema Controls (smooth slider indices)
+    @Published var isoIndex: Int = 4         // 400
+    @Published var shutterIndex: Int = 11    // 1/50
+    @Published var apertureIndex: Int = 5    // f/2.8
+    @Published var evIndex: Int = 15         // 0.0 EV
+    @Published var wbModeIndex: Int = 0      // Auto
+    @Published var kelvin: Int = 5600        // 2500..10000K
+    @Published var styleIndex: Int = 0       // Standard
+
+    // Metal Monitor Tools
+    @Published var vlogAssist = false
+    @Published var peakingMode: Int = 0      // 0=Off, 1=Red, 2=Green, 3=Cyan, 4=Yellow
+    @Published var peakingThresh: Float = 0.18
+    @Published var zebraMode: Int = 0        // 0=Off, 1=90%, 2=95%, 3=100%
+    @Published var falseColor = false
+    @Published var frameGuide: Int = 0       // 0=Off, 1=2.39, 2=2.00, 3=1.85, 4=9:16, 5=4:5, 6=1:1, 7=Thirds
+
+    // Touch-AF reticle feedback
+    @Published var focusPoint: CGPoint?
+
+    static let isoValues = [
+        "auto", "100", "125", "160", "200", "250", "320", "400", "500", "640",
+        "800", "1000", "1250", "1600", "2000", "2500", "3200", "4000", "5000", "6400", "12800", "25600"
+    ]
+    static let shutterValues: [(label: String, api: String)] = [
+        ("1/16000", "3584/256"), ("1/8000", "3328/256"), ("1/4000", "3072/256"),
+        ("1/2000", "2816/256"), ("1/1000", "2560/256"), ("1/500", "2304/256"),
+        ("1/250", "2048/256"), ("1/125", "1792/256"), ("1/100", "1707/256"),
+        ("1/80", "1621/256"), ("1/60", "1536/256"), ("1/50", "1451/256"),
+        ("1/40", "1365/256"), ("1/30", "1280/256"), ("1/25", "1195/256"),
+        ("1/15", "1024/256"), ("1/8", "768/256"), ("1/4", "512/256"),
+        ("1/2", "256/256"), ("1\"", "0/256"), ("2\"", "-256/256"), ("4\"", "-512/256")
+    ]
+    static let apertureValues: [(label: String, api: String)] = [
+        ("f/1.2", "136/256"), ("f/1.4", "256/256"), ("f/1.7", "392/256"),
+        ("f/2.0", "512/256"), ("f/2.5", "683/256"), ("f/2.8", "768/256"),
+        ("f/3.5", "939/256"), ("f/4.0", "1024/256"), ("f/4.5", "1109/256"),
+        ("f/5.6", "1280/256"), ("f/6.3", "1365/256"), ("f/7.1", "1451/256"),
+        ("f/8.0", "1536/256"), ("f/11", "1792/256"), ("f/16", "2048/256"), ("f/22", "2304/256")
+    ]
+    static let evValues: [(label: String, api: String)] = (-15...15).map { step in
+        let ev = Double(step) / 3.0
+        let sign = step > 0 ? "+" : ""
+        return (String(format: "%@%.1f", sign, ev), "\(step)/3")
+    }
+    static let wbModes: [(label: String, api: String)] = [
+        ("AWB", "auto"), ("Day", "daylight"), ("Cloud", "cloudy"),
+        ("Shade", "shade"), ("Tung", "halogen"), ("Kelvin", "color_temp")
+    ]
+    static let photoStyles: [(label: String, api: String)] = [
+        ("STD", "standard"), ("V-Log L", "vlog_l"), ("CineD", "cinelike_d"),
+        ("CineV", "cinelike_v"), ("NAT", "natural"), ("MONO", "monochrome")
+    ]
+
+    private let stream = LumixUDPStream()
+    private let session: URLSession
+    private var keepAliveTask: Task<Void, Never>?
+    private var debounceTasks: [String: Task<Void, Never>] = [:]
+    private let udpPort: UInt16 = 49199
+
+    init() {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 2.5
+        cfg.timeoutIntervalForResource = 4.0
+        self.session = URLSession(configuration: cfg)
+
+        stream.onFrame = { [weak self] cg, deltaMs in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.latestFrame = cg
+                let clamped = max(1.0, min(500.0, deltaMs))
+                self.frameDeltaMs = self.frameDeltaMs == 0 ? clamped : (self.frameDeltaMs * 0.8 + clamped * 0.2)
+                self.fps = 1000.0 / max(1.0, self.frameDeltaMs)
+            }
+        }
+        stream.onError = { [weak self] err in
+            Task { @MainActor [weak self] in self?.statusMessage = err }
+        }
+    }
+
+    func connect() {
+        statusMessage = "Connecting to \(cameraIP)..."
+        Task {
+            do {
+                _ = try await cgi("mode=camcmd&value=recmode")
+                _ = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
+                stream.start(port: udpPort)
+                _ = try await cgi("mode=startstream&value=\(udpPort)")
+                connected = true
+                statusMessage = "Live View connected (VGA 30fps UDP)"
+                startKeepAlive()
+            } catch {
+                stream.stop()
+                connected = false
+                statusMessage = "Connect failed: \(error.localizedDescription). Join DC-G9 Wi-Fi first."
+            }
+        }
+    }
+
+    func disconnect() {
+        keepAliveTask?.cancel()
+        keepAliveTask = nil
+        stream.stop()
+        if connected {
+            Task { _ = try? await cgi("mode=stopstream") }
+        }
+        connected = false
+        statusMessage = "Disconnected"
+    }
+
+    private func startKeepAlive() {
+        keepAliveTask?.cancel()
+        keepAliveTask = Task {
+            while !Task.isCancelled && connected {
+                if let xml = try? await cgi("mode=getstate") {
+                    parseStateXML(xml)
+                }
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+            }
+        }
+    }
+
+    private func parseStateXML(_ xml: String) {
+        if let batt = extractTag(xml, "batt") {
+            batteryText = batt.replacingOccurrences(of: "/3", with: "/3")
+        }
+        if let rec = extractTag(xml, "rec") {
+            isRecording = (rec == "on")
+        }
+    }
+
+    private func extractTag(_ xml: String, _ tag: String) -> String? {
+        guard let r1 = xml.range(of: "<\(tag)>"),
+              let r2 = xml.range(of: "</\(tag)>", range: r1.upperBound..<xml.endIndex) else { return nil }
+        return String(xml[r1.upperBound..<r2.lowerBound])
+    }
+
+    // --- Smooth Debounced Control Setters ---
+    func setISO(index: Int) {
+        isoIndex = max(0, min(Self.isoValues.count - 1, index))
+        let val = Self.isoValues[isoIndex]
+        debouncedSend(key: "iso", query: "mode=setsetting&type=iso&value=\(val)")
+    }
+
+    func setShutter(index: Int) {
+        shutterIndex = max(0, min(Self.shutterValues.count - 1, index))
+        let val = Self.shutterValues[shutterIndex].api
+        debouncedSend(key: "ss", query: "mode=setsetting&type=shtrspeed&value=\(val)")
+    }
+
+    func setAperture(index: Int) {
+        apertureIndex = max(0, min(Self.apertureValues.count - 1, index))
+        let val = Self.apertureValues[apertureIndex].api
+        debouncedSend(key: "ap", query: "mode=setsetting&type=focal&value=\(val)")
+    }
+
+    func setEV(index: Int) {
+        evIndex = max(0, min(Self.evValues.count - 1, index))
+        let val = Self.evValues[evIndex].api
+        debouncedSend(key: "ev", query: "mode=setsetting&type=expcomp&value=\(val)")
+    }
+
+    func setWBMode(index: Int) {
+        wbModeIndex = max(0, min(Self.wbModes.count - 1, index))
+        let api = Self.wbModes[wbModeIndex].api
+        if api == "color_temp" {
+            debouncedSend(key: "wb", query: "mode=setsetting&type=whitebalance&value=color_temp&value2=\(kelvin)")
+        } else {
+            debouncedSend(key: "wb", query: "mode=setsetting&type=whitebalance&value=\(api)")
+        }
+    }
+
+    func setKelvin(_ k: Int) {
+        kelvin = max(2500, min(10000, (k / 100) * 100))
+        wbModeIndex = Self.wbModes.count - 1
+        debouncedSend(key: "wb", query: "mode=setsetting&type=whitebalance&value=color_temp&value2=\(kelvin)")
+    }
+
+    func setPhotoStyle(index: Int) {
+        styleIndex = max(0, min(Self.photoStyles.count - 1, index))
+        let api = Self.photoStyles[styleIndex].api
+        debouncedSend(key: "style", query: "mode=setsetting&type=colormode&value=\(api)")
+    }
+
+    // --- Focus & Capture ---
+    func touchFocus(normalized: CGPoint) {
+        focusPoint = normalized
+        let x = Int((normalized.x * 1000.0).rounded())
+        let y = Int((normalized.y * 1000.0).rounded())
+        Task { _ = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)") }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            if focusPoint == normalized { focusPoint = nil }
+        }
+    }
+
+    func focusStep(_ cmd: String) {
+        // wide-fast, wide-normal, tele-normal, tele-fast
+        Task { _ = try? await cgi("mode=camctrl&type=focus&value=\(cmd)") }
+    }
+
+    func oneShotAF() {
+        Task { _ = try? await cgi("mode=camcmd&value=oneshot_af") }
+    }
+
+    func toggleRecord() {
+        let cmd = isRecording ? "video_recstop" : "video_recstart"
+        isRecording.toggle()
+        Task { _ = try? await cgi("mode=camcmd&value=\(cmd)") }
+    }
+
+    func capturePhoto() {
+        Task { _ = try? await cgi("mode=camcmd&value=capture") }
+    }
+
+    private func debouncedSend(key: String, query: String) {
+        guard connected else { return }
+        debounceTasks[key]?.cancel()
+        debounceTasks[key] = Task {
+            try? await Task.sleep(nanoseconds: 110_000_000)
+            guard !Task.isCancelled else { return }
+            _ = try? await cgi(query)
+        }
+    }
+
+    private func cgi(_ query: String) async throws -> String {
+        guard let url = URL(string: "http://\(cameraIP)/cam.cgi?\(query)") else {
+            throw URLError(.badURL)
+        }
+        let (data, _) = try await session.data(from: url)
+        return String(decoding: data, as: UTF8.self)
+    }
+}

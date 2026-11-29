@@ -1,0 +1,30 @@
+name: Build & Verify iOS Wi-Fi Monitor App
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios-app/**'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project & compile Swift + Metal for iOS Simulator
+        run: |
+          cd ios-app
+          xcodegen generate
+          xcodebuild -project LumixG9Monitor.xcodeproj \
+            -scheme LumixG9Monitor \
+            -sdk iphonesimulator \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO \
+            build
