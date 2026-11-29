@@ -152,6 +152,11 @@
                                 <ComboBoxItem Content="17³ (~30s)" Tag="17"/>
                             </ComboBox>
                         </StackPanel>
+                        <StackPanel x:Name="RecentLutPanel" Orientation="Horizontal" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBlock Text="Recent:" VerticalAlignment="Center" FontSize="11.5" Foreground="#929292" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="RecentLutCombo" Width="210" Margin="0,0,6,0" SelectionChanged="OnRecentLutSelected"/>
+                            <Button Content="×" Padding="8,4" ToolTip="Remove selected from cache" Click="OnRemoveRecentLutClick"/>
+                        </StackPanel>
                         <Button x:Name="BtnSendLutRam" Content="Send LUT to Selected G9 Slot" Background="#C82333" BorderBrush="#C82333" Foreground="White"
                                 FontWeight="SemiBold" IsEnabled="False" Margin="0,0,0,6" Click="OnSendLutRamClick"/>
                         <TextBlock x:Name="LutSlotsSummaryText" Text="Slots: 1:— · 2:— · 3:— · 4:—  (switch via WB → P2 → LUT VIEW MODE)"

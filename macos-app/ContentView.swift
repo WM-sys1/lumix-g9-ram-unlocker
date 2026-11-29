@@ -375,6 +375,36 @@ struct ContentView: View {
                 .labelsHidden()
                 .frame(width: 96)
             }
+            if !lutConverter.recentLUTs.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("RECENT LUTS (CACHED)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(G9Theme.dim)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(lutConverter.recentLUTs, id: \.path) { url in
+                                let active = (lutConverter.sourceURL?.lastPathComponent == url.lastPathComponent)
+                                Button {
+                                    lutConverter.loadAndConvert(url: url)
+                                } label: {
+                                    Text(url.deletingPathExtension().lastPathComponent)
+                                        .font(.system(size: 11, weight: active ? .semibold : .regular))
+                                        .foregroundColor(active ? G9Theme.needle : G9Theme.light)
+                                        .padding(.horizontal, 9).padding(.vertical, 4)
+                                        .background(active ? G9Theme.signal.opacity(0.22) : G9Theme.panel, in: Capsule())
+                                        .overlay(Capsule().stroke(active ? G9Theme.signal : G9Theme.border, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button("Remove from Cache", role: .destructive) {
+                                        lutConverter.removeRecentLUT(url)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Button {
                 if let vlt = lutConverter.ramVLTText() {
                     let s = lutConverter.ramSlot

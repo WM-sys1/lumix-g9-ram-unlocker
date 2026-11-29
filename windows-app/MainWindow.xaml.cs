@@ -24,7 +24,19 @@ public partial class MainWindow : Window
     private string _rawLutName = "";
     private string? _vlt17Text;
     private readonly string[] _loadedSlots = { "—", "—", "—", "—" };
+    private List<string> _recentLutPaths = new();
+    private bool _suppressRecentSelect;
     private bool _polling;
+
+    private static string RecentLutCacheDir
+    {
+        get
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LumixG9RAMUnlocker", "RecentLUTs");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
 
     public MainWindow()
     {
@@ -36,6 +48,7 @@ public partial class MainWindow : Window
         });
 
         RefreshDrives();
+        ReloadRecentLuts();
         _usbTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _usbTimer.Tick += async (_, _) => await PollUsbAsync();
         _usbTimer.Start();
@@ -178,7 +191,42 @@ public partial class MainWindow : Window
         }
     }
 
-    // --- Custom LUT (.cube / .VLT) + Direct-to-RAM ---
+    // --- Custom LUT (.cube / .VLT) + Recent Cache + Direct-to-RAM ---
+    private void ReloadRecentLuts()
+    {
+        _recentLutPaths = Directory.GetFiles(RecentLutCacheDir)
+            .Where(p => p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".vlt", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .Take(8)
+            .ToList();
+        _suppressRecentSelect = true;
+        RecentLutCombo.Items.Clear();
+        foreach (var p in _recentLutPaths) RecentLutCombo.Items.Add(Path.GetFileName(p));
+        RecentLutPanel.Visibility = _recentLutPaths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _suppressRecentSelect = false;
+    }
+
+    private void LoadLutFile(string path, bool saveToCache)
+    {
+        _rawLutText = File.ReadAllText(path);
+        _rawLutName = Path.GetFileName(path);
+        VltNameBox.Text = Path.GetFileNameWithoutExtension(CubeToVltConverter.SanitizeFileName(Path.GetFileNameWithoutExtension(_rawLutName)));
+        var (vlt17, info) = CubeToVltConverter.Convert(_rawLutText, _rawLutName, 17);
+        _vlt17Text = vlt17;
+        if (saveToCache)
+        {
+            var dest = Path.Combine(RecentLutCacheDir, _rawLutName);
+            if (!string.Equals(Path.GetFullPath(path), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+                File.Copy(path, dest, overwrite: true);
+            File.SetLastWriteTimeUtc(dest, DateTime.UtcNow);
+            ReloadRecentLuts();
+        }
+        LutStatusText.Text = $"Ready (cached): {info}";
+        BtnSendLutRam.IsEnabled = true;
+        BtnSaveVlt.IsEnabled = true;
+        BtnWriteVltSd.IsEnabled = true;
+    }
+
     private void OnPickLutClick(object sender, RoutedEventArgs e)
     {
         ErrorText.Text = "";
@@ -190,15 +238,7 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() != true) return;
         try
         {
-            _rawLutText = File.ReadAllText(dlg.FileName);
-            _rawLutName = Path.GetFileName(dlg.FileName);
-            VltNameBox.Text = Path.GetFileNameWithoutExtension(CubeToVltConverter.SanitizeFileName(Path.GetFileNameWithoutExtension(_rawLutName)));
-            var (vlt17, info) = CubeToVltConverter.Convert(_rawLutText, _rawLutName, 17);
-            _vlt17Text = vlt17;
-            LutStatusText.Text = $"Ready: {info}";
-            BtnSendLutRam.IsEnabled = true;
-            BtnSaveVlt.IsEnabled = true;
-            BtnWriteVltSd.IsEnabled = true;
+            LoadLutFile(dlg.FileName, saveToCache: true);
         }
         catch (Exception ex)
         {
@@ -210,6 +250,20 @@ public partial class MainWindow : Window
             BtnSaveVlt.IsEnabled = false;
             BtnWriteVltSd.IsEnabled = false;
         }
+    }
+
+    private void OnRecentLutSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressRecentSelect || RecentLutCombo.SelectedIndex < 0 || RecentLutCombo.SelectedIndex >= _recentLutPaths.Count) return;
+        try { LoadLutFile(_recentLutPaths[RecentLutCombo.SelectedIndex], saveToCache: false); }
+        catch (Exception ex) { ErrorText.Text = ex.Message; }
+    }
+
+    private void OnRemoveRecentLutClick(object sender, RoutedEventArgs e)
+    {
+        if (RecentLutCombo.SelectedIndex < 0 || RecentLutCombo.SelectedIndex >= _recentLutPaths.Count) return;
+        try { File.Delete(_recentLutPaths[RecentLutCombo.SelectedIndex]); } catch { }
+        ReloadRecentLuts();
     }
 
     private async void OnSendLutRamClick(object sender, RoutedEventArgs e)

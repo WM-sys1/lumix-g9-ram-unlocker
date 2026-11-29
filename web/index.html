@@ -501,6 +501,10 @@
       <div class="drawer-body">
         <p class="step-desc" style="margin:10px 0;">Load any <code>.cube</code> LUT directly into G9 RAM (no SD card needed!) or export a Panasonic <code>.VLT</code> file.</p>
         <input type="file" id="lutFileInput" accept=".cube,.CUBE,.vlt,.VLT,.txt" style="font-size:12px;color:var(--light);width:100%;margin-bottom:8px;">
+        <div id="recentLutsWrap" class="hidden" style="margin-bottom:10px;">
+          <div class="sub-head" style="margin-top:2px;">Recent LUTs (Cached)</div>
+          <div id="recentLutsList" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;"></div>
+        </div>
         <div class="field-row">
           <span>Target G9 LUT Slot</span>
           <select id="lutSlot">
@@ -868,10 +872,77 @@
   const btnWriteVltSD = document.getElementById('btnWriteVltSD');
   const lutStatus = document.getElementById('lutStatus');
   const lutSlotsSummary = document.getElementById('lutSlotsSummary');
+  const recentLutsWrap = document.getElementById('recentLutsWrap');
+  const recentLutsList = document.getElementById('recentLutsList');
+  const RECENT_LUTS_KEY = 'g9_recent_luts_v1';
   const loadedSlots = { 1: '—', 2: '—', 3: '—', 4: '—' };
   let rawCubeText = null;
   let rawCubeName = '';
   let convertedVltText17 = null;
+
+  function loadRecentLuts() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(RECENT_LUTS_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch { return []; }
+  }
+
+  function saveRecentLut(name, vlt9, vlt17) {
+    try {
+      let arr = loadRecentLuts().filter(x => x.name !== name);
+      arr.unshift({ name, vlt9, vlt17 });
+      if (arr.length > 8) arr = arr.slice(0, 8);
+      localStorage.setItem(RECENT_LUTS_KEY, JSON.stringify(arr));
+    } catch { /* quota full: trim to 3 and retry */
+      try {
+        let arr = loadRecentLuts().filter(x => x.name !== name).slice(0, 2);
+        arr.unshift({ name, vlt9, vlt17 });
+        localStorage.setItem(RECENT_LUTS_KEY, JSON.stringify(arr));
+      } catch {}
+    }
+    renderRecentLuts();
+  }
+
+  function removeRecentLut(name) {
+    try {
+      const arr = loadRecentLuts().filter(x => x.name !== name);
+      localStorage.setItem(RECENT_LUTS_KEY, JSON.stringify(arr));
+    } catch {}
+    renderRecentLuts();
+  }
+
+  function selectCachedLut(entry) {
+    rawCubeText = entry.vlt17;
+    rawCubeName = entry.name;
+    convertedVltText17 = entry.vlt17;
+    vltFileName.value = entry.name.replace(/\.[^.]+$/, '').toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 8) || 'CUSTOM01';
+    lutStatus.textContent = `Loaded from cache: ${entry.name}`;
+    updateLutButtons();
+    renderRecentLuts();
+  }
+
+  function renderRecentLuts() {
+    const arr = loadRecentLuts();
+    recentLutsWrap.classList.toggle('hidden', arr.length === 0);
+    recentLutsList.innerHTML = '';
+    for (const entry of arr) {
+      const active = (entry.name === rawCubeName);
+      const wrap = document.createElement('span');
+      wrap.style.cssText = `display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 9px;font-size:11px;cursor:pointer;border:1px solid ${active ? 'var(--signal)' : 'var(--border)'};background:${active ? 'rgba(200,35,51,0.18)' : 'var(--panel)'};color:${active ? 'var(--needle)' : 'var(--light)'};`;
+      const lbl = document.createElement('span');
+      lbl.textContent = entry.name.replace(/\.[^.]+$/, '').slice(0, 16);
+      lbl.addEventListener('click', () => selectCachedLut(entry));
+      const del = document.createElement('span');
+      del.textContent = '×';
+      del.style.cssText = 'color:var(--dim);margin-left:3px;font-weight:700;';
+      del.title = 'Remove from cache';
+      del.addEventListener('click', ev => { ev.stopPropagation(); removeRecentLut(entry.name); });
+      wrap.appendChild(lbl);
+      wrap.appendChild(del);
+      recentLutsList.appendChild(wrap);
+    }
+  }
+  renderRecentLuts();
 
   function updateLutButtons() {
     const hasLut = Boolean(convertedVltText17);
@@ -976,10 +1047,12 @@
       rawCubeText = await file.text();
       rawCubeName = file.name;
       vltFileName.value = file.name.replace(/\.[^.]+$/, '').toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 8) || 'CUSTOM01';
-      const { vlt, info } = convertCubeToPanasonicVlt(rawCubeText, rawCubeName, 17);
-      convertedVltText17 = vlt;
-      lutStatus.textContent = `Ready: ${info}`;
-      log(`Loaded LUT ${file.name} (${info})`);
+      const { vlt: vlt17, info } = convertCubeToPanasonicVlt(rawCubeText, rawCubeName, 17);
+      const { vlt: vlt9 } = convertCubeToPanasonicVlt(rawCubeText, rawCubeName, 9);
+      convertedVltText17 = vlt17;
+      saveRecentLut(rawCubeName, vlt9, vlt17);
+      lutStatus.textContent = `Ready (saved to cache): ${info}`;
+      log(`Loaded & cached LUT ${file.name} (${info})`);
     } catch (e) {
       rawCubeText = null;
       convertedVltText17 = null;

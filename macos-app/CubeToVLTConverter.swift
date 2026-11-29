@@ -11,12 +11,61 @@ final class CubeToVLTConverter: ObservableObject {
     @Published var ramSlot: Int = 1     // 1..4 hardware LUT slots
     @Published var ramGridSize: Int = 9 // 9 = Fast (~5s), 17 = Full (~30s)
     @Published var loadedSlots: [Int: String] = [:]
+    @Published var recentLUTs: [URL] = []
     @Published var statusText: String = ""
     @Published var errorMessage: String?
     @Published var lastSavedURL: URL?
 
     private var rawSourceText: String?
     private var convertedVLTText: String?
+
+    private var cacheDir: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("LumixG9RAMUnlocker/RecentLUTs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    init() {
+        reloadRecentLUTs()
+    }
+
+    func reloadRecentLUTs() {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: cacheDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            recentLUTs = []
+            return
+        }
+        recentLUTs = urls
+            .filter { ["cube", "vlt"].contains($0.pathExtension.lowercased()) }
+            .sorted { a, b in
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da > db
+            }
+    }
+
+    func removeRecentLUT(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+        reloadRecentLUTs()
+    }
+
+    private func cacheSourceFile(_ url: URL) {
+        let dest = cacheDir.appendingPathComponent(url.lastPathComponent)
+        if url.standardizedFileURL != dest.standardizedFileURL {
+            if FileManager.default.fileExists(atPath: dest.path) { try? FileManager.default.removeItem(at: dest) }
+            try? FileManager.default.copyItem(at: url, to: dest)
+        }
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dest.path)
+        reloadRecentLUTs()
+        if recentLUTs.count > 8 {
+            for old in recentLUTs.dropFirst(8) { try? FileManager.default.removeItem(at: old) }
+            reloadRecentLUTs()
+        }
+    }
 
     var isReady: Bool { convertedVLTText != nil }
 
@@ -65,7 +114,8 @@ final class CubeToVLTConverter: ObservableObject {
             sourceURL = url
             rawSourceText = text
             convertedVLTText = vlt
-            statusText = "Ready: \(info)"
+            cacheSourceFile(url)
+            statusText = "Ready (cached): \(info)"
         } catch {
             sourceURL = nil
             rawSourceText = nil
