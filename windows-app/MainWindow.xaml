@@ -130,6 +130,7 @@
                         </StackPanel>
                         <CheckBox x:Name="ChkHideInMenu" Content="Auto-hide guides in Menus &amp; Playback" IsChecked="True"/>
                         <CheckBox x:Name="ChkMagicMenu" Content="2-Page Magic Menu (WB in Live View)" IsChecked="True"/>
+                        <CheckBox x:Name="ChkAutomations" Content="Enable Page 2 Automations (Experimental)" IsChecked="False"/>
                         <CheckBox x:Name="ChkWriteLog" Content="Write LOG.TXT (SD mode only)" IsChecked="False"/>
                     </StackPanel>
                 </Expander>

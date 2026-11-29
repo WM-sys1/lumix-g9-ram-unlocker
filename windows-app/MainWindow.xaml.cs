@@ -118,6 +118,7 @@ public partial class MainWindow : Window
         }
 
         if (ChkMagicMenu.IsChecked == true) cmds.Add("magicmenu on");
+        cmds.Add(ChkAutomations.IsChecked == true ? "automations on" : "automations off");
         if (ChkWriteLog.IsChecked == true) cmds.Add("log on");
         return cmds;
     }

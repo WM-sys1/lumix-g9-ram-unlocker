@@ -116,8 +116,9 @@ typedef struct {
     uint32_t focus_dir;    /* 0=FAR (0x32), 1=NEAR (0x31) */
     uint32_t done;         /* shots or steps completed so far */
     uint32_t target;       /* total shots or steps */
-    uint32_t next_tick;    /* target 1Hz clock value for next action */
-    uint32_t phase;        /* sub-phase for Bulb (0=expose, 1=cool) or F-Stack (0=shoot, 1=step) */
+    uint32_t next_tick;    /* target flip count for next action */
+    uint32_t phase;        /* sub-phase for Bulb / F-Stack / T-Lapse */
+    uint32_t enabled;      /* 0=disabled (default, opt-in via 'automations on') */
 } g9_auto_state_t;
 
 typedef struct {
@@ -194,6 +195,7 @@ static char *append_hex(char *p, uint32_t v, int digits);
 #define H_720P         0xcac449ccu /* "720p" */
 #define H_VGA          0x7d34ddd1u /* "vga" */
 #define H_LUT_ALL      0x690409dau /* "lut_all" */
+#define H_AUTOMATIONS  0xf7882f1bu /* "automations" */
 
 /* ENTRY POINT: MUST BE FIRST FUNCTION IN .text.entry (offset 0x0 -> 0x06a71000) */
 __attribute__((section(".text.entry")))
@@ -254,6 +256,7 @@ uint32_t payload_main(const g9_api_t *api) {
         au->target = 10u;
         au->next_tick = 0u;
         au->phase = 0u;
+        au->enabled = 0u;     /* opt-in experimental automations default OFF */
         volatile g9_remote_mbox_t *mb = (volatile g9_remote_mbox_t *)REMOTE_MBOX_ADDR;
         mb->pending = 0;
         mb->group = 0;
@@ -525,6 +528,17 @@ uint32_t payload_main(const g9_api_t *api) {
                     ok = safe_w16(LUT_ALLMODE_ADDR, 0xe013u, 0xe02fu, dc_clean, &touched_code);
                 } else if (ah == H_OFF || ah == H_ZERO) {
                     ok = safe_w16(LUT_ALLMODE_ADDR, 0xe02fu, 0xe013u, dc_clean, &touched_code);
+                }
+            } else if (ch == H_AUTOMATIONS && next_tok(&cur, line_end, &a1, &a1_l)) {
+                uint32_t ah = fnv1a_ci(a1, a1_l);
+                volatile g9_auto_state_t *au = (volatile g9_auto_state_t *)AUTO_STATE_ADDR;
+                if (ah == H_ON || ah == H_ONE) {
+                    au->enabled = 1u;
+                    ok = 1;
+                } else if (ah == H_OFF || ah == H_ZERO) {
+                    au->enabled = 0u;
+                    au->running = 0u;
+                    ok = 1;
                 }
             } else if (ch == H_MENU_COMBO &&
                        next_tok(&cur, line_end, &a1, &a1_l) &&
@@ -904,8 +918,8 @@ static void osd_hook_c(const uint32_t *req) {
         }
     }
 
-    /* Tier 3: Non-blocking Cinema & Photo Automation Engine (30Hz OSD flip driven — works in all modes!) */
-    if (au->running && !os->menu_open) {
+    /* Tier 3: Non-blocking Cinema & Photo Automation Engine (opt-in via 'automations on') */
+    if (au->enabled && au->running && !os->menu_open) {
         static const uint32_t intervals[8] = { 2u, 5u, 10u, 30u, 60u, 120u, 180u, 300u };
         uint32_t iv_flips = intervals[au->interval_idx & 7u] * 30u;
         uint32_t now = os->flips;
@@ -1229,9 +1243,10 @@ static void osd_draw_menu(volatile uint32_t *pix) {
     osd_fill_rect(pix, MENU_X, MENU_Y, 2u, MENU_H, C_BORDER);
     osd_fill_rect(pix, MENU_X + MENU_W - 2u, MENU_Y, 2u, MENU_H, C_BORDER);
 
+    volatile g9_auto_state_t *au = (volatile g9_auto_state_t *)AUTO_STATE_ADDR;
     /* Header title + live SID / KEY telemetry */
     osd_draw_str(pix, MENU_X + 14u, MENU_Y + 11u,
-                 os->menu_page ? "G9 AUTOMATION P2" : "G9 MAGIC MENU P1", C_BORDER);
+                 os->menu_page ? (au->enabled ? "G9 AUTOMATION P2" : "G9 TOOLS / LUT P2") : "G9 MAGIC MENU P1", C_BORDER);
     char hdr[18];
     char *hp = hdr;
     *hp++='S'; *hp++=':'; hp = append_hex(hp, *(volatile uint16_t *)ACTIVE_SCREEN_ID, 4);
@@ -1239,7 +1254,6 @@ static void osd_draw_menu(volatile uint32_t *pix) {
     *hp = '\0';
     osd_draw_str(pix, MENU_X + 386u, MENU_Y + 11u, hdr, C_DIM);
 
-    volatile g9_auto_state_t *au = (volatile g9_auto_state_t *)AUTO_STATE_ADDR;
     static const char *const labels_p1[MENU_ITEMS] = {
         "V-LOG L",
         "UNLIMITED REC",
@@ -1249,7 +1263,7 @@ static void osd_draw_menu(volatile uint32_t *pix) {
         "FRAME GUIDE",
         "GUIDE COLOR",
         "LIVE HUD BAR",
-        "AUTOMATION ->",
+        "TOOLS / LUT ->",
         "WHITE BALANCE"
     };
     static const char *const labels_p2[MENU_ITEMS] = {
@@ -1319,7 +1333,9 @@ static void osd_draw_menu(volatile uint32_t *pix) {
                 val = "OPEN WB"; if (!sel) vcol = C_ON;
             }
         } else {
-            if (i == 0u) {
+            if (i <= 4u && !au->enabled) {
+                val = "DISABLED"; if (!sel) vcol = C_DIM;
+            } else if (i == 0u) {
                 val = auto_names[au->mode <= 5u ? au->mode : 0u]; if (!sel && au->mode) vcol = C_ON;
             } else if (i == 1u) {
                 val = iv_names[au->interval_idx & 7u]; if (!sel) vcol = C_WHITE;
@@ -1444,9 +1460,9 @@ static void menu_toggle_item(int dir) {
                 os->hud_mode = (uint32_t)h;
                 break;
             }
-            case 8u: /* Open Page 2 (Tier 3 Automation) */
+            case 8u: /* Open Page 2 (Tools / LUT / Optional Automation) */
                 os->menu_page = 1u;
-                os->cursor = 0u;
+                os->cursor = au->enabled ? 0u : 6u; /* land directly on LUT VIEW MODE when automations are off */
                 break;
             case 9u: /* Open Panasonic's native White Balance menu! */
                 os->pass_next_wb = 1u;
@@ -1457,27 +1473,32 @@ static void menu_toggle_item(int dir) {
     } else {
         switch (os->cursor) {
             case 0u: { /* AUTO MODE */
+                if (!au->enabled) break;
                 int m = (int)au->mode + dir;
                 if (m < 0) m = 5; if (m > 5) m = 0;
                 au->mode = (uint32_t)m;
                 break;
             }
             case 1u: { /* INTERVAL/DUR */
+                if (!au->enabled) break;
                 int iv = (int)(au->interval_idx & 7u) + dir;
                 if (iv < 0) iv = 7; if (iv > 7) iv = 0;
                 au->interval_idx = (uint32_t)iv;
                 break;
             }
             case 2u: { /* SHOTS/STEPS */
+                if (!au->enabled) break;
                 int ci = (int)au->count_idx + dir;
                 if (ci < 0) ci = 6; if (ci > 6) ci = 0;
                 au->count_idx = (uint32_t)ci;
                 break;
             }
             case 3u: /* FOCUS DIR */
+                if (!au->enabled) break;
                 au->focus_dir ^= 1u;
                 break;
             case 4u: /* START / STOP */
+                if (!au->enabled) break;
                 if (au->running) {
                     au->running = 0u;
                 } else if (au->mode != 0u) {

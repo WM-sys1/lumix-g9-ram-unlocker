@@ -45,6 +45,7 @@ struct ContentView: View {
     @State private var guideColor = "0xffffffe0"
     @State private var hideInMenu = true
     @State private var magicMenu = true
+    @State private var automations = false
     @State private var writeLog = false
 
     private var commands: [String] {
@@ -69,6 +70,7 @@ struct ContentView: View {
             result.append("guide off")
         }
         if magicMenu { result.append("magicmenu on") }
+        result.append(automations ? "automations on" : "automations off")
         if writeLog { result.append("log on") }
         return result
     }
@@ -350,6 +352,7 @@ struct ContentView: View {
             }.disabled(frameGuide == "off")
             Toggle("Auto-hide guides in Menus & Playback", isOn: $hideInMenu)
             Toggle("2-Page Magic Menu (WB in Live View)", isOn: $magicMenu)
+            Toggle("Enable Page 2 Automations (Experimental)", isOn: $automations)
         }
         .font(.system(size: 12.5))
     }
