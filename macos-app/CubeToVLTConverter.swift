@@ -8,7 +8,9 @@ import simd
 final class CubeToVLTConverter: ObservableObject {
     @Published var sourceURL: URL?
     @Published var outputName: String = "CUSTOM01"
+    @Published var ramSlot: Int = 1     // 1..4 hardware LUT slots
     @Published var ramGridSize: Int = 9 // 9 = Fast (~5s), 17 = Full (~30s)
+    @Published var loadedSlots: [Int: String] = [:]
     @Published var statusText: String = ""
     @Published var errorMessage: String?
     @Published var lastSavedURL: URL?

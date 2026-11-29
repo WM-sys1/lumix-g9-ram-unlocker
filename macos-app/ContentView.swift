@@ -365,19 +365,29 @@ struct ContentView: View {
                 .font(.system(size: 12)).foregroundColor(G9Theme.dim)
             HStack(spacing: 8) {
                 secondaryButton("Choose .cube / .vlt…") { lutConverter.chooseCubeFile() }
-                Picker("", selection: $lutConverter.ramGridSize) {
-                    Text("Fast 9³ (~5s)").tag(9)
-                    Text("Full 17³ (~30s)").tag(17)
+                Picker("", selection: $lutConverter.ramSlot) {
+                    Text("Slot 1").tag(1)
+                    Text("Slot 2").tag(2)
+                    Text("Slot 3").tag(3)
+                    Text("Slot 4").tag(4)
                 }
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 82)
+                Picker("", selection: $lutConverter.ramGridSize) {
+                    Text("9³ (~5s)").tag(9)
+                    Text("17³ (~30s)").tag(17)
+                }
+                .labelsHidden()
+                .frame(width: 96)
             }
             Button {
                 if let vlt = lutConverter.ramVLTText() {
-                    service.sendLutToRam(vltText: vlt, commands: commands)
+                    let s = lutConverter.ramSlot
+                    lutConverter.loadedSlots[s] = lutConverter.outputName
+                    service.sendLutToRam(vltText: vlt, slot: s, commands: commands)
                 }
             } label: {
-                Text("Send LUT to G9 RAM (Auto-Apply)")
+                Text("Send LUT to G9 Slot \(lutConverter.ramSlot) (Auto-Apply)")
                     .font(.system(size: 13, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
@@ -387,6 +397,10 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .disabled(!lutConverter.isReady || !service.connected || service.busy)
+
+            Text("Slots: 1:\(lutConverter.loadedSlots[1] ?? "—") · 2:\(lutConverter.loadedSlots[2] ?? "—") · 3:\(lutConverter.loadedSlots[3] ?? "—") · 4:\(lutConverter.loadedSlots[4] ?? "—")  (switch via WB → P2 → LUT VIEW MODE)")
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundColor(G9Theme.dim)
 
             HStack(spacing: 8) {
                 TextField("Name (≤8)", text: $lutConverter.outputName)

@@ -142,13 +142,21 @@
                                    FontSize="12" Foreground="#929292" TextWrapping="Wrap" Margin="0,0,0,8"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <Button Content="Choose .cube / .vlt…" Margin="0,0,8,0" Click="OnPickLutClick"/>
-                            <ComboBox x:Name="LutSizeCombo" Width="140" SelectedIndex="0">
-                                <ComboBoxItem Content="Fast 9³ (~5s)" Tag="9"/>
-                                <ComboBoxItem Content="Full 17³ (~30s)" Tag="17"/>
+                            <ComboBox x:Name="LutSlotCombo" Width="85" SelectedIndex="0" Margin="0,0,8,0">
+                                <ComboBoxItem Content="Slot 1" Tag="1"/>
+                                <ComboBoxItem Content="Slot 2" Tag="2"/>
+                                <ComboBoxItem Content="Slot 3" Tag="3"/>
+                                <ComboBoxItem Content="Slot 4" Tag="4"/>
+                            </ComboBox>
+                            <ComboBox x:Name="LutSizeCombo" Width="115" SelectedIndex="0">
+                                <ComboBoxItem Content="9³ (~5s)" Tag="9"/>
+                                <ComboBoxItem Content="17³ (~30s)" Tag="17"/>
                             </ComboBox>
                         </StackPanel>
-                        <Button x:Name="BtnSendLutRam" Content="Send LUT to G9 RAM (Auto-Apply)" Background="#C82333" BorderBrush="#C82333" Foreground="White"
-                                FontWeight="SemiBold" IsEnabled="False" Margin="0,0,0,8" Click="OnSendLutRamClick"/>
+                        <Button x:Name="BtnSendLutRam" Content="Send LUT to Selected G9 Slot" Background="#C82333" BorderBrush="#C82333" Foreground="White"
+                                FontWeight="SemiBold" IsEnabled="False" Margin="0,0,0,6" Click="OnSendLutRamClick"/>
+                        <TextBlock x:Name="LutSlotsSummaryText" Text="Slots: 1:— · 2:— · 3:— · 4:—  (switch via WB → P2 → LUT VIEW MODE)"
+                                   FontFamily="Consolas" FontSize="10.5" Foreground="#929292" TextWrapping="Wrap" Margin="0,0,0,8"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                             <TextBox x:Name="VltNameBox" Text="CUSTOM01" MaxLength="8" Width="95" Background="#0E0E0E" Foreground="#EFEFEF"
                                      BorderBrush="#2A2A2A" FontFamily="Consolas" VerticalContentAlignment="Center" Padding="6,4" Margin="0,0,8,0"/>

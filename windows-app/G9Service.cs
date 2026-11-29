@@ -119,8 +119,9 @@ public sealed class G9Service
         }
     }
 
-    public async Task SendLutToRamAsync(string vltText, IReadOnlyList<string> commands)
+    public async Task SendLutToRamAsync(string vltText, int slot, IReadOnlyList<string> commands)
     {
+        uint clampedSlot = (uint)Math.Clamp(slot, 1, 4);
         var tool = ResourcePath("g9_ram_tool.exe");
         var lutTmp = Path.Combine(Path.GetTempPath(), "g9_ram_lut.bin");
         try
@@ -128,7 +129,7 @@ public sealed class G9Service
             var vBytes = Encoding.ASCII.GetBytes(vltText);
             var lutBlob = new byte[16 + vBytes.Length + 1];
             BitConverter.GetBytes(0x524c5554u).CopyTo(lutBlob, 0); // "RLUT"
-            BitConverter.GetBytes(1u).CopyTo(lutBlob, 4);          // Slot 1
+            BitConverter.GetBytes(clampedSlot).CopyTo(lutBlob, 4); // Slot 1..4
             BitConverter.GetBytes((uint)vBytes.Length).CopyTo(lutBlob, 8);
             Buffer.BlockCopy(vBytes, 0, lutBlob, 16, vBytes.Length);
             await File.WriteAllBytesAsync(lutTmp, lutBlob);

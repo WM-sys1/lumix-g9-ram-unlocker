@@ -190,9 +190,10 @@ final class G9Service: ObservableObject {
         }
     }
 
-    /// Direct-to-RAM Custom LUT Injection: uploads .VLT to 0x06A88000 ("RLUT") and activates live on LCD/EVF/HDMI!
-    func sendLutToRam(vltText: String, commands: [String]) {
+    /// Direct-to-RAM Custom LUT Injection: uploads .VLT to 0x06A88000 ("RLUT") into Slot 1..4 and activates live!
+    func sendLutToRam(vltText: String, slot: Int = 1, commands: [String]) {
         guard connected, !busy else { return }
+        let clampedSlot = UInt32(max(1, min(4, slot)))
         busy = true
         message = nil
         let scriptText = commands.joined(separator: "\n") + "\n"
@@ -202,15 +203,15 @@ final class G9Service: ObservableObject {
                 let tmpDir = FileManager.default.temporaryDirectory
                 let lutTmp = tmpDir.appendingPathComponent("g9_ram_lut.bin")
 
-                // Build [0x06A88000..]: "RLUT" (4B) + slot=1 (4B) + len (4B) + pad(4B) + VLT ASCII + NUL
+                // Build [0x06A88000..]: "RLUT" (4B) + slot(1..4) (4B) + len (4B) + pad(4B) + VLT ASCII + NUL
                 let vltBytes = Data(vltText.utf8)
                 var lutBlob = Data(capacity: 16 + vltBytes.count + 4)
                 var rMagic: UInt32 = 0x524c5554 // "RLUT"
-                var slot: UInt32 = 1
+                var slotVal: UInt32 = clampedSlot
                 var vlen = UInt32(vltBytes.count)
                 var pad: UInt32 = 0
                 lutBlob.append(Data(bytes: &rMagic, count: 4))
-                lutBlob.append(Data(bytes: &slot, count: 4))
+                lutBlob.append(Data(bytes: &slotVal, count: 4))
                 lutBlob.append(Data(bytes: &vlen, count: 4))
                 lutBlob.append(Data(bytes: &pad, count: 4))
                 lutBlob.append(vltBytes)

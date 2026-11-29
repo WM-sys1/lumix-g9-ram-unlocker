@@ -503,6 +503,15 @@
         <p class="step-desc" style="margin:10px 0;">Load any <code>.cube</code> LUT directly into G9 RAM (no SD card needed!) or export a Panasonic <code>.VLT</code> file.</p>
         <input type="file" id="lutFileInput" accept=".cube,.CUBE,.vlt,.VLT,.txt" style="font-size:12px;color:var(--light);width:100%;margin-bottom:8px;">
         <div class="field-row">
+          <span>Target G9 LUT Slot</span>
+          <select id="lutSlot">
+            <option value="1">Slot 1 (LUT 1)</option>
+            <option value="2">Slot 2 (LUT 2)</option>
+            <option value="3">Slot 3 (LUT 3)</option>
+            <option value="4">Slot 4 (LUT 4)</option>
+          </select>
+        </div>
+        <div class="field-row">
           <span>RAM Upload Speed</span>
           <select id="lutRamSize">
             <option value="9">Fast 9×9×9 (~5s over USB)</option>
@@ -513,7 +522,8 @@
           <span>SD Filename (≤8 chars)</span>
           <span><input type="text" id="vltFileName" value="CUSTOM01" maxlength="8" style="width:96px;text-transform:uppercase;font-family:var(--mono);"> <code>.VLT</code></span>
         </div>
-        <button class="small signal" id="btnSendLutRam" disabled style="margin-top:8px;">Send LUT to G9 RAM (Auto-Apply)</button>
+        <button class="small signal" id="btnSendLutRam" disabled style="margin-top:8px;">Send LUT to Selected G9 Slot</button>
+        <p class="step-desc" id="lutSlotsSummary" style="margin-top:8px;font-family:var(--mono);font-size:11px;color:var(--dim);">Slots: 1:— · 2:— · 3:— · 4:—</p>
         <div class="btn-row" style="margin-top:8px;">
           <button class="small" id="btnDownloadVlt" disabled>Download .VLT</button>
           <button class="small" id="btnWriteVltSD" disabled>Write to SD Root</button>
@@ -934,12 +944,15 @@
 
   // --- Universal .cube -> Panasonic .VLT Converter (9^3 or 17^3) + Direct-to-RAM LUT ---
   const lutFileInput = document.getElementById('lutFileInput');
+  const lutSlot = document.getElementById('lutSlot');
   const lutRamSize = document.getElementById('lutRamSize');
   const vltFileName = document.getElementById('vltFileName');
   const btnSendLutRam = document.getElementById('btnSendLutRam');
   const btnDownloadVlt = document.getElementById('btnDownloadVlt');
   const btnWriteVltSD = document.getElementById('btnWriteVltSD');
   const lutStatus = document.getElementById('lutStatus');
+  const lutSlotsSummary = document.getElementById('lutSlotsSummary');
+  const loadedSlots = { 1: '—', 2: '—', 3: '—', 4: '—' };
   let rawCubeText = null;
   let rawCubeName = '';
   let convertedVltText17 = null;
@@ -1066,13 +1079,14 @@
     setUIState('busy', 'Sending LUT…');
     setProgress(true, 'Preparing LUT…', 0);
     try {
+      const slot = Math.max(1, Math.min(4, parseInt(lutSlot.value, 10) || 1));
       const targetN = parseInt(lutRamSize.value, 10) || 9;
       const { vlt, info } = convertCubeToPanasonicVlt(rawCubeText, rawCubeName, targetN);
       const vltBytes = new TextEncoder().encode(vlt);
       const lutBlob = new Uint8Array(((16 + vltBytes.length + 1 + 3) & ~3));
       const ldv = new DataView(lutBlob.buffer);
       ldv.setUint32(0, 0x524c5554, true); // "RLUT"
-      ldv.setUint32(4, 1, true);          // Slot 1
+      ldv.setUint32(4, slot, true);       // Slot 1..4
       ldv.setUint32(8, vltBytes.length, true);
       lutBlob.set(vltBytes, 16);
 
@@ -1115,11 +1129,13 @@
       if (cur !== 0x0004b570 && cur !== 0xb646f257) throw new Error(`Unsafe AVIO word ${hex(cur, 8)}`);
       if ((await cmd48(true, true, AVIO_ADDR, 0xb226f257)) !== 0xb226f257) throw new Error('Auto-Run trigger failed');
 
-      setProgress(true, 'LUT Active!', 100);
-      lutStatus.textContent = `Live on G9! (${info} → Hardware Slot 1)`;
-      showBanner('ok', `Custom LUT (${rawCubeName}) is now LIVE on your G9 LCD/EVF/HDMI in all Photo Styles!`);
-      setUIState('armed', 'LUT Live');
-      log(`RAM LUT applied live: ${rawCubeName} (${info})`);
+      setProgress(true, `Slot ${slot} Active!`, 100);
+      loadedSlots[slot] = rawCubeName.replace(/\.[^.]+$/, '').slice(0, 10);
+      lutSlotsSummary.textContent = `Slots: 1:${loadedSlots[1]} · 2:${loadedSlots[2]} · 3:${loadedSlots[3]} · 4:${loadedSlots[4]}`;
+      lutStatus.textContent = `Live in Slot ${slot}! Switch slots on-camera via WB → Page 2 → LUT VIEW MODE.`;
+      showBanner('ok', `Loaded "${rawCubeName}" into G9 Slot ${slot}! Switch between Slots 1–4 anytime via WB → Page 2 → LUT VIEW MODE.`);
+      setUIState('armed', `LUT ${slot} Live`);
+      log(`RAM LUT applied to Slot ${slot}: ${rawCubeName} (${info})`);
     } catch (e) {
       setProgress(false, '', 0);
       showBanner('err', e.message);

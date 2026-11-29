@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private string? _rawLutText;
     private string _rawLutName = "";
     private string? _vlt17Text;
+    private readonly string[] _loadedSlots = { "—", "—", "—", "—" };
     private bool _polling;
 
     public MainWindow()
@@ -260,11 +261,14 @@ public partial class MainWindow : Window
         SetBusy(true);
         try
         {
+            int slot = int.TryParse((LutSlotCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out var s) ? Math.Clamp(s, 1, 4) : 1;
             int targetN = ((LutSizeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() == "17") ? 17 : 9;
             var (vlt, info) = CubeToVltConverter.Convert(_rawLutText, _rawLutName, targetN);
-            await _service.SendLutToRamAsync(vlt, BuildCommands());
-            LutStatusText.Text = $"Live on G9! ({info} -> Slot 1)";
-            InjectResultText.Text = $"Custom LUT ({_rawLutName}) is now LIVE on your G9 LCD/EVF/HDMI in all Photo Styles!";
+            await _service.SendLutToRamAsync(vlt, slot, BuildCommands());
+            _loadedSlots[slot - 1] = Path.GetFileNameWithoutExtension(_rawLutName);
+            LutSlotsSummaryText.Text = $"Slots: 1:{_loadedSlots[0]} · 2:{_loadedSlots[1]} · 3:{_loadedSlots[2]} · 4:{_loadedSlots[3]}  (WB → P2 → LUT VIEW MODE)";
+            LutStatusText.Text = $"Live in Slot {slot}! ({info})";
+            InjectResultText.Text = $"Loaded {_rawLutName} into G9 Slot {slot}! Switch between Slots 1–4 via WB -> Page 2 -> LUT VIEW MODE.";
         }
         catch (Exception ex)
         {
