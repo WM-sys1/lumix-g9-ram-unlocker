@@ -12,6 +12,55 @@ enum ActiveDial: String, Identifiable {
     var id: String { rawValue }
 }
 
+/// High-contrast translucent Apple Liquid Glass surface (uses native iOS 26 `.glassEffect` when
+/// available, with a frosted ultra-thin material + dark contrast scrim + specular rim on iOS 16–18
+/// so every control stays crisp and legible over both bright skies and dark shadows).
+struct LiquidGlassBackground<S: Shape>: ViewModifier {
+    let shape: S
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content
+                .background(tint.opacity(0.22), in: shape)
+                .glassEffect(.regular.interactive(), in: shape)
+        } else {
+            fallbackGlass(content)
+        }
+        #else
+        fallbackGlass(content)
+        #endif
+    }
+
+    private func fallbackGlass(_ content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(tint.opacity(0.32))
+                }
+            }
+            .overlay(
+                shape.stroke(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.42), Color.white.opacity(0.10)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+            )
+            .shadow(color: .black.opacity(0.38), radius: 8, x: 0, y: 3)
+    }
+}
+
+extension View {
+    func liquidGlass<S: Shape>(in shape: S, tint: Color = .black) -> some View {
+        modifier(LiquidGlassBackground(shape: shape, tint: tint))
+    }
+}
+
 struct ContentView: View {
     @StateObject private var cam = LumixCameraClient()
     @State private var activeDial: ActiveDial?
@@ -43,16 +92,17 @@ struct ContentView: View {
                         haptic.selectionChanged()
                     }
                     if let pt = cam.focusPoint {
-                        RoundedRectangle(cornerRadius: 4)
-                            .stroke(Color.yellow, lineWidth: 2)
-                            .frame(width: 54, height: 54)
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.yellow, lineWidth: 2.5)
+                            .shadow(color: .black.opacity(0.8), radius: 3)
+                            .frame(width: 60, height: 60)
                             .position(x: pt.x * geo.size.width, y: pt.y * geo.size.height)
                     }
                 }
             }
             .ignoresSafeArea()
 
-            // Clean Overlay HUD + Controls
+            // Translucent Liquid Glass HUD + Controls
             VStack(spacing: 0) {
                 topBar
                 Spacer()
@@ -62,8 +112,8 @@ struct ContentView: View {
                 }
                 bottomDock
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
         }
         .statusBarHidden(true)
         .sheet(isPresented: $showTools) { monitorToolsSheet }
@@ -73,66 +123,85 @@ struct ContentView: View {
     private var topBar: some View {
         HStack(spacing: 8) {
             Button(cam.connected ? "LIVE \(Int(cam.fps.rounded()))fps" : "Connect G9") {
+                haptic.selectionChanged()
                 if cam.connected { cam.disconnect() } else { cam.connect() }
             }
-            .font(.caption.bold())
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(cam.connected ? Color.green.opacity(0.85) : Color.blue)
+            .font(.subheadline.bold())
+            .padding(.horizontal, 14).padding(.vertical, 9)
             .foregroundColor(.white)
-            .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.6), radius: 2)
+            .liquidGlass(in: Capsule(), tint: cam.connected ? .green : .blue)
 
             if cam.connected {
-                Text("\(Int(cam.frameDeltaMs.rounded()))ms")
-                    .font(.caption2.monospacedDigit())
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(.ultraThinMaterial, in: Capsule())
-                Text("BAT \(cam.batteryText)")
-                    .font(.caption2.monospacedDigit())
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(.ultraThinMaterial, in: Capsule())
+                Text("\(Int(cam.frameDeltaMs.rounded()))ms  ·  BAT \(cam.batteryText)")
+                    .font(.caption.bold().monospacedDigit())
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.7), radius: 2)
+                    .liquidGlass(in: Capsule())
             } else {
                 Text(cam.statusMessage)
-                    .font(.caption2)
-                    .foregroundColor(.white.opacity(0.8))
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            // Quick Metal Shader Toggles
-            toolPill("709", active: cam.vlogAssist) { cam.vlogAssist.toggle() }
-            toolPill("PEAK", active: cam.peakingMode != 0) { cam.peakingMode = (cam.peakingMode + 1) % 5 }
-            toolPill("ZEB", active: cam.zebraMode != 0) { cam.zebraMode = (cam.zebraMode + 1) % 4 }
-            toolPill("FC", active: cam.falseColor) { cam.falseColor.toggle() }
-            toolPill("GUIDE", active: cam.frameGuide != 0) { cam.frameGuide = (cam.frameGuide + 1) % 8 }
-
-            Button { showTools = true } label: {
-                Image(systemName: "slider.horizontal.3")
                     .font(.caption.bold())
-                    .padding(7)
-                    .background(.ultraThinMaterial, in: Circle())
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.8), radius: 2)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .liquidGlass(in: Capsule())
             }
+
+            Spacer(minLength: 6)
+
+            // Bigger Liquid Glass Metal Shader Toggles
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    toolPill("709", active: cam.vlogAssist) { cam.vlogAssist.toggle() }
+                    toolPill("PEAK", active: cam.peakingMode != 0) { cam.peakingMode = (cam.peakingMode + 1) % 5 }
+                    toolPill("ZEB", active: cam.zebraMode != 0) { cam.zebraMode = (cam.zebraMode + 1) % 4 }
+                    toolPill("FC", active: cam.falseColor) { cam.falseColor.toggle() }
+                    toolPill("GUIDE", active: cam.frameGuide != 0) { cam.frameGuide = (cam.frameGuide + 1) % 8 }
+
+                    Button { haptic.selectionChanged(); showTools = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.subheadline.bold())
+                            .foregroundColor(.white)
+                            .frame(width: 38, height: 38)
+                            .liquidGlass(in: Circle())
+                    }
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
         }
-        .foregroundColor(.white)
     }
 
     private func toolPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.caption2.bold())
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(active ? Color.yellow : Color.black.opacity(0.55))
-            .foregroundColor(active ? .black : .white)
-            .clipShape(Capsule())
+        Button {
+            haptic.selectionChanged()
+            action()
+        } label: {
+            Text(title)
+                .font(.caption.bold())
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .foregroundColor(active ? .black : .white)
+                .shadow(color: active ? .clear : .black.opacity(0.7), radius: 2)
+                .liquidGlass(in: Capsule(), tint: active ? .yellow : .black)
+                .background(active ? Color.yellow.opacity(0.82) : Color.clear, in: Capsule())
+        }
     }
 
-    // MARK: - Smooth Control Drawer (ISO / Shutter / Aperture / EV / WB / Style / Focus Pull)
+    // MARK: - Smooth Control Drawer (ISO / Shutter / Aperture / EV / WB / Style / Focus & AF)
     private func smoothControlDrawer(_ dial: ActiveDial) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
             HStack {
-                Text(dial.rawValue).font(.caption.bold()).foregroundColor(.yellow)
+                Text(dial.rawValue)
+                    .font(.subheadline.bold())
+                    .foregroundColor(.yellow)
+                    .shadow(color: .black.opacity(0.8), radius: 2)
                 Spacer()
                 Button("Done") { withAnimation { activeDial = nil } }
-                    .font(.caption.bold()).foregroundColor(.white.opacity(0.8))
+                    .font(.subheadline.bold())
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .liquidGlass(in: Capsule())
             }
 
             switch dial {
@@ -173,17 +242,13 @@ struct ContentView: View {
                     range: 0...Double(LumixCameraClient.evValues.count - 1)
                 )
             case .wb:
-                HStack(spacing: 6) {
-                    ForEach(0..<LumixCameraClient.wbModes.count, id: \.self) { idx in
-                        Button(LumixCameraClient.wbModes[idx].label) {
-                            haptic.selectionChanged()
-                            cam.setWBMode(index: idx)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(0..<LumixCameraClient.wbModes.count, id: \.self) { idx in
+                            choicePill(LumixCameraClient.wbModes[idx].label, selected: cam.wbModeIndex == idx) {
+                                cam.setWBMode(index: idx)
+                            }
                         }
-                        .font(.caption2.bold())
-                        .padding(.horizontal, 9).padding(.vertical, 6)
-                        .background(cam.wbModeIndex == idx ? Color.yellow : Color.white.opacity(0.12))
-                        .foregroundColor(cam.wbModeIndex == idx ? .black : .white)
-                        .clipShape(Capsule())
                     }
                 }
                 smoothSlider(
@@ -195,115 +260,163 @@ struct ContentView: View {
                     range: 2500...10000
                 )
             case .style:
-                HStack(spacing: 8) {
-                    ForEach(0..<LumixCameraClient.photoStyles.count, id: \.self) { idx in
-                        Button(LumixCameraClient.photoStyles[idx].label) {
-                            haptic.selectionChanged()
-                            cam.setPhotoStyle(index: idx)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(0..<LumixCameraClient.photoStyles.count, id: \.self) { idx in
+                            choicePill(LumixCameraClient.photoStyles[idx].label, selected: cam.styleIndex == idx) {
+                                cam.setPhotoStyle(index: idx)
+                            }
                         }
-                        .font(.caption.bold())
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(cam.styleIndex == idx ? Color.yellow : Color.white.opacity(0.14))
-                        .foregroundColor(cam.styleIndex == idx ? .black : .white)
-                        .clipShape(Capsule())
                     }
                 }
             case .focus:
-                HStack(spacing: 12) {
+                // Row 1: Switch cleanly between AFS / AFC / AFF / MF + Reset Touch-AF
+                HStack(spacing: 8) {
+                    ForEach(0..<LumixCameraClient.focusModes.count, id: \.self) { idx in
+                        choicePill(LumixCameraClient.focusModes[idx].label, selected: cam.focusModeIndex == idx) {
+                            cam.setFocusMode(index: idx)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        haptic.selectionChanged()
+                        cam.resetTouchAF()
+                    } label: {
+                        Text("RESET AF")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .foregroundColor(.white)
+                            .liquidGlass(in: Capsule(), tint: .blue)
+                    }
+                }
+                // Row 2: Big Thumb-Friendly Manual Focus Pull + AF-ON Trigger
+                HStack(spacing: 10) {
                     focusBtn("<< NEAR", "wide-fast")
                     focusBtn("< FINE", "wide-normal")
-                    Button("AF") { haptic.selectionChanged(); cam.oneShotAF() }
-                        .font(.caption.bold())
-                        .padding(.horizontal, 14).padding(.vertical, 10)
-                        .background(Color.green.opacity(0.85))
-                        .foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Button {
+                        haptic.selectionChanged()
+                        cam.oneShotAF()
+                    } label: {
+                        Text("AF-ON")
+                            .font(.subheadline.bold())
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .foregroundColor(.white)
+                            .shadow(color: .black.opacity(0.6), radius: 2)
+                            .liquidGlass(in: RoundedRectangle(cornerRadius: 12), tint: .green)
+                    }
                     focusBtn("FINE >", "tele-normal")
                     focusBtn("FAR >>", "tele-fast")
                 }
             }
         }
-        .padding(12)
-        .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.15), lineWidth: 1))
-        .padding(.bottom, 8)
+        .padding(14)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 18))
+        .padding(.bottom, 10)
+    }
+
+    private func choicePill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            haptic.selectionChanged()
+            action()
+        } label: {
+            Text(title)
+                .font(.subheadline.bold())
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .foregroundColor(selected ? .black : .white)
+                .shadow(color: selected ? .clear : .black.opacity(0.7), radius: 2)
+                .liquidGlass(in: Capsule(), tint: selected ? .yellow : .black)
+                .background(selected ? Color.yellow.opacity(0.85) : Color.clear, in: Capsule())
+        }
     }
 
     private func smoothSlider(valueLabel: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             Text(valueLabel)
-                .font(.headline.monospacedDigit())
+                .font(.title3.bold().monospacedDigit())
                 .foregroundColor(.white)
-                .frame(width: 96, alignment: .leading)
+                .shadow(color: .black.opacity(0.8), radius: 2)
+                .frame(width: 112, alignment: .leading)
             Slider(value: value, in: range)
                 .tint(.yellow)
         }
     }
 
     private func focusBtn(_ title: String, _ cmd: String) -> some View {
-        Button(title) {
+        Button {
             haptic.selectionChanged()
             cam.focusStep(cmd)
+        } label: {
+            Text(title)
+                .font(.caption.bold())
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundColor(.white)
+                .shadow(color: .black.opacity(0.7), radius: 2)
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 12))
         }
-        .font(.caption.bold())
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color.white.opacity(0.16))
-        .foregroundColor(.white)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    // MARK: - Bottom Cinema Control Dock
+    // MARK: - Bottom Cinema Control Dock (Bigger Thumb Targets + Liquid Glass)
     private var bottomDock: some View {
-        HStack(spacing: 8) {
-            dockButton(.iso, value: LumixCameraClient.isoValues[cam.isoIndex].uppercased())
-            dockButton(.shutter, value: LumixCameraClient.shutterValues[cam.shutterIndex].label)
-            dockButton(.aperture, value: LumixCameraClient.apertureValues[cam.apertureIndex].label)
-            dockButton(.ev, value: LumixCameraClient.evValues[cam.evIndex].label)
-            dockButton(.wb, value: cam.wbModeIndex == LumixCameraClient.wbModes.count - 1 ? "\(cam.kelvin)K" : LumixCameraClient.wbModes[cam.wbModeIndex].label)
-            dockButton(.style, value: LumixCameraClient.photoStyles[cam.styleIndex].label)
-            dockButton(.focus, value: "MF")
+        HStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    dockButton(.iso, value: LumixCameraClient.isoValues[cam.isoIndex].uppercased())
+                    dockButton(.shutter, value: LumixCameraClient.shutterValues[cam.shutterIndex].label)
+                    dockButton(.aperture, value: LumixCameraClient.apertureValues[cam.apertureIndex].label)
+                    dockButton(.ev, value: LumixCameraClient.evValues[cam.evIndex].label)
+                    dockButton(.wb, value: cam.wbModeIndex == LumixCameraClient.wbModes.count - 1 ? "\(cam.kelvin)K" : LumixCameraClient.wbModes[cam.wbModeIndex].label)
+                    dockButton(.style, value: LumixCameraClient.photoStyles[cam.styleIndex].label)
+                    dockButton(.focus, value: LumixCameraClient.focusModes[cam.focusModeIndex].label)
+                }
+            }
 
-            Spacer()
-
-            // Photo Shutter
+            // Big Tactile Photo Shutter
             Button { haptic.selectionChanged(); cam.capturePhoto() } label: {
                 Circle()
-                    .stroke(Color.white, lineWidth: 2.5)
-                    .frame(width: 38, height: 38)
-                    .overlay(Circle().fill(Color.white.opacity(0.85)).frame(width: 28, height: 28))
+                    .stroke(Color.white, lineWidth: 3)
+                    .frame(width: 48, height: 48)
+                    .overlay(Circle().fill(Color.white.opacity(0.9)).frame(width: 36, height: 36))
+                    .shadow(color: .black.opacity(0.6), radius: 4)
             }
 
-            // Video Record
+            // Big Tactile Video Record
             Button { haptic.selectionChanged(); cam.toggleRecord() } label: {
                 Circle()
-                    .stroke(Color.white, lineWidth: 2.5)
-                    .frame(width: 42, height: 42)
+                    .stroke(Color.white, lineWidth: 3)
+                    .frame(width: 52, height: 52)
                     .overlay(
-                        RoundedRectangle(cornerRadius: cam.isRecording ? 4 : 15)
+                        RoundedRectangle(cornerRadius: cam.isRecording ? 6 : 19)
                             .fill(Color.red)
-                            .frame(width: cam.isRecording ? 18 : 30, height: cam.isRecording ? 18 : 30)
+                            .frame(width: cam.isRecording ? 22 : 38, height: cam.isRecording ? 22 : 38)
                     )
+                    .shadow(color: .black.opacity(0.6), radius: 4)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 22))
     }
 
     private func dockButton(_ dial: ActiveDial, value: String) -> some View {
         let sel = (activeDial == dial)
         return Button {
+            haptic.selectionChanged()
             withAnimation(.easeOut(duration: 0.16)) {
                 activeDial = sel ? nil : dial
             }
         } label: {
-            VStack(spacing: 1) {
-                Text(dial.rawValue).font(.system(size: 9, weight: .bold))
-                    .foregroundColor(sel ? .black.opacity(0.7) : .white.opacity(0.6))
-                Text(value).font(.system(size: 12, weight: .bold, design: .monospaced))
+            VStack(spacing: 2) {
+                Text(dial.rawValue)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(sel ? .black.opacity(0.75) : .white.opacity(0.75))
+                Text(value)
+                    .font(.system(size: 14, weight: .bold, design: .monospaced))
                     .foregroundColor(sel ? .black : .white)
+                    .shadow(color: sel ? .clear : .black.opacity(0.7), radius: 2)
             }
-            .padding(.horizontal, 9).padding(.vertical, 5)
-            .background(sel ? Color.yellow : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            .frame(minWidth: 64, minHeight: 48)
+            .padding(.horizontal, 10)
+            .liquidGlass(in: RoundedRectangle(cornerRadius: 12), tint: sel ? .yellow : .black)
+            .background(sel ? Color.yellow.opacity(0.85) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -315,6 +428,10 @@ struct ContentView: View {
                     TextField("Camera IP (default 192.168.54.1)", text: $cam.cameraIP)
                         .keyboardType(.decimalPad)
                     Text("Turn on Wi-Fi on your DC-G9 (New Connection -> Remote Shooting & View), join the G9's Wi-Fi network in iPhone Settings, then tap Connect.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Section("Focus Mode Note") {
+                    Text("Use the FOCUS drawer to switch between AFS, AFC, AFF, and MF, or tap RESET AF to clear Touch-AF. Note: if the physical AFS/AFC/MF lever on the back of the G9 is set to MF, flip it to AFS/AFC to allow full autofocus.")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section("Metal Cinema Monitor Assists") {

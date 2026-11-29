@@ -24,6 +24,11 @@ final class LumixCameraClient: ObservableObject {
     @Published var wbModeIndex: Int = 0      // Auto
     @Published var kelvin: Int = 5600        // 2500..10000K
     @Published var styleIndex: Int = 0       // Standard
+    @Published var focusModeIndex: Int = 0   // 0=AFS, 1=AFC, 2=AFF, 3=MF
+
+    static let focusModes: [(label: String, api: String)] = [
+        ("AFS", "afs"), ("AFC", "afc"), ("AFF", "aff"), ("MF", "mf")
+    ]
 
     // Metal Monitor Tools
     @Published var vlogAssist = false
@@ -212,13 +217,41 @@ final class LumixCameraClient: ObservableObject {
         }
     }
 
+    func setFocusMode(index: Int) {
+        focusModeIndex = max(0, min(Self.focusModes.count - 1, index))
+        let api = Self.focusModes[focusModeIndex].api
+        Task {
+            // Try both focusmode and focusmode2 (DC-G9 uses focusmode2 when physical lever is AFS/AFF/AFC)
+            _ = try? await cgi("mode=setsetting&type=focusmode&value=\(api)")
+            if api != "mf" {
+                _ = try? await cgi("mode=setsetting&type=focusmode2&value=\(api)")
+                _ = try? await cgi("mode=camcmd&value=oneshot_af")
+            }
+        }
+    }
+
     func focusStep(_ cmd: String) {
         // wide-fast, wide-normal, tele-normal, tele-fast
+        focusModeIndex = 3 // MF
         Task { _ = try? await cgi("mode=camctrl&type=focus&value=\(cmd)") }
     }
 
     func oneShotAF() {
-        Task { _ = try? await cgi("mode=camcmd&value=oneshot_af") }
+        Task {
+            if focusModeIndex == 3 {
+                _ = try? await cgi("mode=setsetting&type=focusmode&value=afs")
+            }
+            _ = try? await cgi("mode=camcmd&value=oneshot_af")
+        }
+    }
+
+    func resetTouchAF() {
+        focusPoint = nil
+        Task {
+            _ = try? await cgi("mode=camctrl&type=touch_release")
+            _ = try? await cgi("mode=setsetting&type=afmode&value=225area")
+            _ = try? await cgi("mode=camcmd&value=oneshot_af")
+        }
     }
 
     func toggleRecord() {
