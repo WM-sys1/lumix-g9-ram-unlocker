@@ -13,7 +13,7 @@ final class LumixUDPStream {
     private let decodeBusyLock = NSLock()
     private var decoding = false
 
-    var onFrame: ((CGImage, Double) -> Void)?
+    var onFrame: ((CGImage, Double, Int) -> Void)?
     var onError: ((String) -> Void)?
 
     func start(port: UInt16 = 49199) {
@@ -113,7 +113,7 @@ final class LumixUDPStream {
 
                 if let src = CGImageSourceCreateWithData(jpegData as CFData, nil),
                    let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
-                    self.onFrame?(cg, deltaMs)
+                    self.onFrame?(cg, deltaMs, jpegData.count)
                 }
                 self.releaseDecode()
             }

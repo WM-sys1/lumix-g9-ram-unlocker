@@ -135,7 +135,8 @@ struct ContentView: View {
             .liquidGlass(in: Capsule(), tint: cam.connected ? .green : .blue)
 
             if cam.connected {
-                Text("\(Int(cam.frameDeltaMs.rounded()))ms  ·  BAT \(cam.batteryText)")
+                let resText = cam.streamWidth > 0 ? "\(cam.streamWidth)×\(cam.streamHeight)  ·  \(cam.streamFrameKB)KB" : "Waiting…"
+                Text("\(resText)  ·  \(Int(cam.frameDeltaMs.rounded()))ms")
                     .font(.caption.bold().monospacedDigit())
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .foregroundColor(.white)

@@ -13,6 +13,9 @@ final class LumixCameraClient: ObservableObject {
     @Published var latestFrame: CGImage?
     @Published var fps: Double = 0
     @Published var frameDeltaMs: Double = 0
+    @Published var streamWidth: Int = 0
+    @Published var streamHeight: Int = 0
+    @Published var streamFrameKB: Int = 0
     @Published var batteryText: String = "--"
     @Published var statusMessage: String = "Connect iPhone Wi-Fi to DC-G9, then tap Connect"
     @Published var debugLog: String = ""
@@ -100,10 +103,13 @@ final class LumixCameraClient: ObservableObject {
         cfg.timeoutIntervalForResource = 4.0
         self.session = URLSession(configuration: cfg)
 
-        stream.onFrame = { [weak self] cg, deltaMs in
+        stream.onFrame = { [weak self] cg, deltaMs, jpegBytes in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.latestFrame = cg
+                self.streamWidth = cg.width
+                self.streamHeight = cg.height
+                self.streamFrameKB = max(1, (jpegBytes + 512) / 1024)
                 let clamped = max(1.0, min(500.0, deltaMs))
                 self.frameDeltaMs = self.frameDeltaMs == 0 ? clamped : (self.frameDeltaMs * 0.8 + clamped * 0.2)
                 self.fps = 1000.0 / max(1.0, self.frameDeltaMs)
@@ -313,12 +319,17 @@ final class LumixCameraClient: ObservableObject {
     }
 
     // --- G9 Magic Menu Wi-Fi RAM Bridge (requires PAYLOAD.BIN injected) ---
+    // Note: req_acc pauses the G9's active UDP live view stream, so we always immediately
+    // re-assert recmode + startstream afterward so live view never stays frozen!
     func sendG9Mod(_ cmd: String) {
         guard connected else { return }
         modLastStatus = "Sent G9M:\(cmd)"
         Task {
             let r = try? await cgi("mode=accctrl&type=req_acc&value=4D454930-0100-1000-8001-020000000001&value2=G9M:\(cmd)")
             appendLog("G9M:\(cmd) -> \((r ?? "nil").prefix(60))")
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            _ = try? await cgi("mode=camcmd&value=recmode")
+            _ = try? await cgi("mode=startstream&value=\(udpPort)")
         }
     }
 
@@ -332,7 +343,8 @@ final class LumixCameraClient: ObservableObject {
             _ = try? await cgi("mode=stopstream")
             let r = try? await cgi("mode=accctrl&type=req_acc&value=4D454930-0100-1000-8001-020000000001&value2=G9M:WHD:\(clamped)")
             appendLog("G9M:WHD:\(clamped) -> \((r ?? "nil").prefix(60))")
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            _ = try? await cgi("mode=camcmd&value=recmode")
             _ = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
             _ = try? await cgi("mode=startstream&value=\(udpPort)")
             modLastStatus = "Stream: \(labels[clamped])"
@@ -342,9 +354,12 @@ final class LumixCameraClient: ObservableObject {
     func setModBitrate4K60(_ mbps: Int) {
         let clamped = max(150, min(300, (mbps / 10) * 10))
         modBitrate4K60 = clamped
-        debouncedSend(key: "mod_br60", queries: [
-            "mode=accctrl&type=req_acc&value=4D454930-0100-1000-8001-020000000001&value2=G9M:BR60:\(clamped)"
-        ])
+        debounceTasks["mod_br60"]?.cancel()
+        debounceTasks["mod_br60"] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.sendG9Mod("BR60:\(clamped)")
+        }
     }
 
     func setFocusMode(index: Int) {
