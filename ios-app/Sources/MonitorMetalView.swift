@@ -48,9 +48,12 @@ struct MonitorMetalView: UIViewRepresentable {
         private var device: MTLDevice?
         private var commandQueue: MTLCommandQueue?
         private var pipeline: MTLRenderPipelineState?
-        private var textureLoader: MTKTextureLoader?
         private var currentTexture: MTLTexture?
+        private var texWidth = 0
+        private var texHeight = 0
+        private var rgbaBuffer: [UInt8] = []
         private var lastCG: CGImage?
+        private let colorSpace = CGColorSpaceCreateDeviceRGB()
         private let startTime = CFAbsoluteTimeGetCurrent()
         var uniforms = MonitorUniforms()
         var onTap: (CGPoint) -> Void
@@ -63,7 +66,6 @@ struct MonitorMetalView: UIViewRepresentable {
             guard let device else { return }
             self.device = device
             self.commandQueue = device.makeCommandQueue()
-            self.textureLoader = MTKTextureLoader(device: device)
 
             guard let lib = device.makeDefaultLibrary(),
                   let vfn = lib.makeFunction(name: "monitor_vertex"),
@@ -77,10 +79,43 @@ struct MonitorMetalView: UIViewRepresentable {
         }
 
         func updateTexture(from cg: CGImage) {
-            guard cg !== lastCG, let loader = textureLoader else { return }
+            guard cg !== lastCG, let device else { return }
+            let w = cg.width
+            let h = cg.height
+            guard w > 0, h > 0 else { return }
             lastCG = cg
-            if let tex = try? loader.newTexture(cgImage: cg, options: [.SRGB: false]) {
-                currentTexture = tex
+
+            if currentTexture == nil || texWidth != w || texHeight != h {
+                let desc = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false
+                )
+                desc.usage = [.shaderRead]
+                currentTexture = device.makeTexture(descriptor: desc)
+                texWidth = w
+                texHeight = h
+                rgbaBuffer = [UInt8](repeating: 0, count: w * h * 4)
+            }
+            guard let tex = currentTexture else { return }
+
+            let bytesPerRow = w * 4
+            rgbaBuffer.withUnsafeMutableBytes { ptr in
+                guard let base = ptr.baseAddress,
+                      let ctx = CGContext(
+                        data: base,
+                        width: w,
+                        height: h,
+                        bitsPerComponent: 8,
+                        bytesPerRow: bytesPerRow,
+                        space: colorSpace,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                      ) else { return }
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                tex.replace(
+                    region: MTLRegionMake2D(0, 0, w, h),
+                    mipmapLevel: 0,
+                    withBytes: base,
+                    bytesPerRow: bytesPerRow
+                )
             }
         }
 

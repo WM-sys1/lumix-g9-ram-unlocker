@@ -99,7 +99,14 @@ final class LumixUDPStream {
                     }
                 }
 
-                let jpegData = Data(bytes: &buf[soi], count: end - soi)
+                guard end > soi + 2 else {
+                    self.releaseDecode()
+                    continue
+                }
+                let jpegData = buf.withUnsafeBytes { raw -> Data in
+                    guard let base = raw.baseAddress else { return Data() }
+                    return Data(bytes: base.advanced(by: soi), count: end - soi)
+                }
                 let now = CFAbsoluteTimeGetCurrent()
                 let deltaMs = (now - lastFrameTime) * 1000.0
                 lastFrameTime = now
