@@ -76,7 +76,8 @@ struct ContentView: View {
             falseColor: cam.falseColor ? 1 : 0,
             frameGuide: Int32(cam.frameGuide),
             time: 0,
-            videoAspect: 16.0 / 9.0
+            videoAspect: 16.0 / 9.0,
+            viewAspect: 16.0 / 9.0
         )
     }
 

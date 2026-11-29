@@ -15,9 +15,13 @@ struct MonitorUniforms {
     int frameGuide;       // 0=off, 1=2.39, 2=2.00, 3=1.85, 4=9:16, 5=4:5, 6=1:1, 7=thirds
     float time;
     float videoAspect;    // video width / height
+    float viewAspect;     // drawable width / height
 };
 
-vertex VertexOut monitor_vertex(uint vid [[vertex_id]]) {
+vertex VertexOut monitor_vertex(
+    uint vid [[vertex_id]],
+    constant MonitorUniforms &u [[buffer(0)]]
+) {
     const float2 pos[4] = {
         float2(-1.0, -1.0),
         float2( 1.0, -1.0),
@@ -30,8 +34,17 @@ vertex VertexOut monitor_vertex(uint vid [[vertex_id]]) {
         float2(0.0, 0.0),
         float2(1.0, 0.0)
     };
+    float sx = 1.0;
+    float sy = 1.0;
+    if (u.viewAspect > 0.0 && u.videoAspect > 0.0) {
+        if (u.videoAspect > u.viewAspect) {
+            sy = u.viewAspect / u.videoAspect;
+        } else {
+            sx = u.videoAspect / u.viewAspect;
+        }
+    }
     VertexOut out;
-    out.position = float4(pos[vid], 0.0, 1.0);
+    out.position = float4(pos[vid].x * sx, pos[vid].y * sy, 0.0, 1.0);
     out.uv = uvs[vid];
     return out;
 }

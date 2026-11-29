@@ -10,6 +10,7 @@ struct MonitorUniforms {
     var frameGuide: Int32 = 0
     var time: Float = 0
     var videoAspect: Float = 16.0 / 9.0
+    var viewAspect: Float = 16.0 / 9.0
 }
 
 struct MonitorMetalView: UIViewRepresentable {
@@ -122,8 +123,19 @@ struct MonitorMetalView: UIViewRepresentable {
         @objc func handleTap(_ gr: UITapGestureRecognizer) {
             guard let v = gr.view, v.bounds.width > 0, v.bounds.height > 0 else { return }
             let pt = gr.location(in: v)
-            let nx = max(0, min(1, pt.x / v.bounds.width))
-            let ny = max(0, min(1, pt.y / v.bounds.height))
+            let viewAsp = v.bounds.width / v.bounds.height
+            let vidAsp = texHeight > 0 ? CGFloat(texWidth) / CGFloat(texHeight) : viewAsp
+            var rect = v.bounds
+            if vidAsp > viewAsp {
+                let h = v.bounds.width / vidAsp
+                rect = CGRect(x: 0, y: (v.bounds.height - h) * 0.5, width: v.bounds.width, height: h)
+            } else {
+                let w = v.bounds.height * vidAsp
+                rect = CGRect(x: (v.bounds.width - w) * 0.5, y: 0, width: w, height: v.bounds.height)
+            }
+            guard rect.contains(pt) else { return }
+            let nx = max(0, min(1, (pt.x - rect.minX) / rect.width))
+            let ny = max(0, min(1, (pt.y - rect.minY) / rect.height))
             onTap(CGPoint(x: nx, y: ny))
         }
 
@@ -139,7 +151,9 @@ struct MonitorMetalView: UIViewRepresentable {
                 var u = uniforms
                 u.time = Float(CFAbsoluteTimeGetCurrent() - startTime)
                 u.videoAspect = Float(tex.width) / max(1.0, Float(tex.height))
+                u.viewAspect = Float(view.drawableSize.width) / max(1.0, Float(view.drawableSize.height))
                 enc.setRenderPipelineState(pipeline)
+                enc.setVertexBytes(&u, length: MemoryLayout<MonitorUniforms>.stride, index: 0)
                 enc.setFragmentTexture(tex, index: 0)
                 enc.setFragmentBytes(&u, length: MemoryLayout<MonitorUniforms>.stride, index: 0)
                 enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)

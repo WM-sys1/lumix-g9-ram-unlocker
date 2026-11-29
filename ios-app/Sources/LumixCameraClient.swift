@@ -72,7 +72,7 @@ final class LumixCameraClient: ObservableObject {
         ("Shade", "shade"), ("Tung", "halogen"), ("Kelvin", "color_temp")
     ]
     static let photoStyles: [(label: String, api: String)] = [
-        ("STD", "standard"), ("V-Log L", "vlog_l"), ("CineD", "cinelike_d"),
+        ("STD", "standard"), ("V-Log L", "vlog_gamma"), ("CineD", "cinelike_d"),
         ("CineV", "cinelike_v"), ("NAT", "natural"), ("MONO", "monochrome")
     ]
 
@@ -132,9 +132,11 @@ final class LumixCameraClient: ObservableObject {
                     throw NSError(domain: "Lumix", code: 1, userInfo: [NSLocalizedDescriptionKey: "Camera rejected access: \(accReply)"])
                 }
 
-                // 2. Request capability info (required by G9/GH5 firmware before recmode)
+                // 2. Request capability & curmenu info (initializes G9 remote setting state)
                 let cap = try? await cgi("mode=getinfo&type=capability")
                 appendLog("capability -> \((cap ?? "nil").prefix(60))")
+                let curm = try? await cgi("mode=getinfo&type=curmenu")
+                appendLog("curmenu -> \((curm ?? "nil").prefix(60))")
 
                 // 3. Enter Live View Remote Shooting mode ("Under remote control" on G9 LCD)
                 let recReply = try await cgi("mode=camcmd&value=recmode")
@@ -208,47 +210,68 @@ final class LumixCameraClient: ObservableObject {
     func setISO(index: Int) {
         isoIndex = max(0, min(Self.isoValues.count - 1, index))
         let val = Self.isoValues[isoIndex]
-        debouncedSend(key: "iso", query: "mode=setsetting&type=iso&value=\(val)")
+        debouncedSend(key: "iso", queries: [
+            "mode=setsetting&type=iso&value=\(val)",
+            "mode=setsetting&type=sensitivity&value=\(val)"
+        ])
     }
 
     func setShutter(index: Int) {
         shutterIndex = max(0, min(Self.shutterValues.count - 1, index))
         let val = Self.shutterValues[shutterIndex].api
-        debouncedSend(key: "ss", query: "mode=setsetting&type=shtrspeed&value=\(val)")
+        debouncedSend(key: "ss", queries: [
+            "mode=setsetting&type=shtrspeed&value=\(val)"
+        ])
     }
 
     func setAperture(index: Int) {
         apertureIndex = max(0, min(Self.apertureValues.count - 1, index))
         let val = Self.apertureValues[apertureIndex].api
-        debouncedSend(key: "ap", query: "mode=setsetting&type=focal&value=\(val)")
+        debouncedSend(key: "ap", queries: [
+            "mode=setsetting&type=focal&value=\(val)",
+            "mode=setsetting&type=aperture&value=\(val)"
+        ])
     }
 
     func setEV(index: Int) {
         evIndex = max(0, min(Self.evValues.count - 1, index))
         let val = Self.evValues[evIndex].api
-        debouncedSend(key: "ev", query: "mode=setsetting&type=expcomp&value=\(val)")
+        debouncedSend(key: "ev", queries: [
+            "mode=setsetting&type=exposure&value=\(val)"
+        ])
     }
 
     func setWBMode(index: Int) {
         wbModeIndex = max(0, min(Self.wbModes.count - 1, index))
         let api = Self.wbModes[wbModeIndex].api
         if api == "color_temp" {
-            debouncedSend(key: "wb", query: "mode=setsetting&type=whitebalance&value=color_temp&value2=\(kelvin)")
+            debouncedSend(key: "wb", queries: [
+                "mode=setsetting&type=whitebalance&value=color_temp&value2=\(kelvin)",
+                "mode=setsetting&type=wb_k&value=\(kelvin)"
+            ])
         } else {
-            debouncedSend(key: "wb", query: "mode=setsetting&type=whitebalance&value=\(api)")
+            debouncedSend(key: "wb", queries: [
+                "mode=setsetting&type=whitebalance&value=\(api)"
+            ])
         }
     }
 
     func setKelvin(_ k: Int) {
         kelvin = max(2500, min(10000, (k / 100) * 100))
         wbModeIndex = Self.wbModes.count - 1
-        debouncedSend(key: "wb", query: "mode=setsetting&type=whitebalance&value=color_temp&value2=\(kelvin)")
+        debouncedSend(key: "wb", queries: [
+            "mode=setsetting&type=whitebalance&value=color_temp&value2=\(kelvin)",
+            "mode=setsetting&type=wb_k&value=\(kelvin)"
+        ])
     }
 
     func setPhotoStyle(index: Int) {
         styleIndex = max(0, min(Self.photoStyles.count - 1, index))
         let api = Self.photoStyles[styleIndex].api
-        debouncedSend(key: "style", query: "mode=setsetting&type=colormode&value=\(api)")
+        debouncedSend(key: "style", queries: [
+            "mode=setsetting&type=colormode&value=\(api)",
+            "mode=setsetting&type=ph_sty&value=\(api)"
+        ])
     }
 
     // --- Focus & Capture ---
@@ -256,7 +279,10 @@ final class LumixCameraClient: ObservableObject {
         focusPoint = normalized
         let x = Int((normalized.x * 1000.0).rounded())
         let y = Int((normalized.y * 1000.0).rounded())
-        Task { _ = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)") }
+        Task {
+            let r = try? await cgi("mode=camctrl&type=touch&value=\(x)/\(y)&value2=on")
+            appendLog("touch \(x)/\(y) -> \((r ?? "nil").prefix(50))")
+        }
         Task {
             try? await Task.sleep(nanoseconds: 1_400_000_000)
             if focusPoint == normalized { focusPoint = nil }
@@ -267,35 +293,43 @@ final class LumixCameraClient: ObservableObject {
         focusModeIndex = max(0, min(Self.focusModes.count - 1, index))
         let api = Self.focusModes[focusModeIndex].api
         Task {
-            // Try both focusmode and focusmode2 (DC-G9 uses focusmode2 when physical lever is AFS/AFF/AFC)
-            _ = try? await cgi("mode=setsetting&type=focusmode&value=\(api)")
+            let r1 = try? await cgi("mode=setsetting&type=focusmode&value=\(api)")
+            appendLog("focusmode=\(api) -> \((r1 ?? "nil").prefix(50))")
+            if (r1 ?? "").contains("err_") && api != "mf" {
+                let r2 = try? await cgi("mode=setsetting&type=focusmode2&value=\(api)")
+                appendLog("focusmode2=\(api) -> \((r2 ?? "nil").prefix(50))")
+            }
             if api != "mf" {
-                _ = try? await cgi("mode=setsetting&type=focusmode2&value=\(api)")
                 _ = try? await cgi("mode=camcmd&value=oneshot_af")
             }
         }
     }
 
     func focusStep(_ cmd: String) {
-        // wide-fast, wide-normal, tele-normal, tele-fast
+        // Panasonic G9 accepts tele-fast/tele-normal/wide-normal/wide-fast via camctrl type=focus
         focusModeIndex = 3 // MF
-        Task { _ = try? await cgi("mode=camctrl&type=focus&value=\(cmd)") }
+        Task {
+            let r = try? await cgi("mode=camctrl&type=focus&value=\(cmd)")
+            appendLog("focus \(cmd) -> \((r ?? "nil").prefix(50))")
+            if (r ?? "").contains("err_") {
+                let r2 = try? await cgi("mode=camcmd&value=\(cmd)")
+                appendLog("camcmd \(cmd) -> \((r2 ?? "nil").prefix(50))")
+            }
+        }
     }
 
     func oneShotAF() {
         Task {
-            if focusModeIndex == 3 {
-                _ = try? await cgi("mode=setsetting&type=focusmode&value=afs")
-            }
-            _ = try? await cgi("mode=camcmd&value=oneshot_af")
+            let r = try? await cgi("mode=camcmd&value=oneshot_af")
+            appendLog("oneshot_af -> \((r ?? "nil").prefix(50))")
         }
     }
 
     func resetTouchAF() {
         focusPoint = nil
         Task {
-            _ = try? await cgi("mode=camctrl&type=touch_release")
-            _ = try? await cgi("mode=setsetting&type=afmode&value=225area")
+            let r = try? await cgi("mode=camctrl&type=touch_release")
+            appendLog("touch_release -> \((r ?? "nil").prefix(50))")
             _ = try? await cgi("mode=camcmd&value=oneshot_af")
         }
     }
@@ -303,20 +337,31 @@ final class LumixCameraClient: ObservableObject {
     func toggleRecord() {
         let cmd = isRecording ? "video_recstop" : "video_recstart"
         isRecording.toggle()
-        Task { _ = try? await cgi("mode=camcmd&value=\(cmd)") }
+        Task {
+            let r = try? await cgi("mode=camcmd&value=\(cmd)")
+            appendLog("\(cmd) -> \((r ?? "nil").prefix(50))")
+        }
     }
 
     func capturePhoto() {
-        Task { _ = try? await cgi("mode=camcmd&value=capture") }
+        Task {
+            let r = try? await cgi("mode=camcmd&value=capture")
+            appendLog("capture -> \((r ?? "nil").prefix(50))")
+        }
     }
 
-    private func debouncedSend(key: String, query: String) {
+    private func debouncedSend(key: String, queries: [String]) {
         guard connected else { return }
         debounceTasks[key]?.cancel()
         debounceTasks[key] = Task {
             try? await Task.sleep(nanoseconds: 110_000_000)
             guard !Task.isCancelled else { return }
-            _ = try? await cgi(query)
+            for q in queries {
+                if let reply = try? await cgi(q) {
+                    appendLog("\(q.replacingOccurrences(of: "mode=setsetting&", with: "")) -> \(reply.prefix(50))")
+                    if !reply.contains("err_") { break }
+                }
+            }
         }
     }
 
