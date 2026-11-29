@@ -146,18 +146,18 @@ struct ContentView: View {
                         }
                     }
                 }
-                section(title: "2  Inject Loader into Camera RAM", subtitle: "Repeat after each cold boot — choose SD-Card (3s) or Zero-SD RAM-Only (~15s)") {
+                section(title: "2  Inject Loader into Camera RAM", subtitle: "Repeat after each cold boot — Auto-Run (No SD Card, ~15s) or SD-Card (3s)") {
                     HStack(spacing: 10) {
-                        Button("Inject via SD Card (3s)") { service.inject() }
+                        Button("Auto-Run Direct to RAM (No SD Card)") { service.injectRamOnly(commands: commands) }
                             .buttonStyle(.borderedProminent).disabled(!service.connected || service.busy)
-                        Button("Inject Direct to RAM (No SD Card)") { service.injectRamOnly(commands: commands) }
+                        Button("Inject via SD Card (3s)") { service.inject() }
                             .disabled(!service.connected || service.busy)
                         Button("Check Status") { service.checkStatus() }
                             .disabled(!service.connected || service.busy)
                         if service.busy { ProgressView().controlSize(.small) }
                     }
                     if service.injectionDone {
-                        Label("Done! On your G9, open Menu → Setup → Activate → Import Activation Code → Yes (an error message is normal).", systemImage: "checkmark.circle.fill")
+                        Label("Done! If you used Auto-Run, the G9 is already unlocked (just unplug USB!). If you used SD-Card mode, open Menu → Setup → Activate → Import Activation Code → Yes.", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green).fixedSize(horizontal: false, vertical: true)
                     }
                     if let status = service.status {

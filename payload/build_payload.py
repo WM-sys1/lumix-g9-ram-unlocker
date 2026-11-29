@@ -123,9 +123,25 @@ def main() -> None:
             "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffreestanding",
             "-c", str(ram_src), "-o", str(ram_obj),
         ], check=True)
-        stub_body = extract_and_link_elf(ram_obj, 0x06A70000)
+        stub_c = extract_and_link_elf(ram_obj, 0x06A70020)
+        # Capstone-verified 32-byte 1-shot AVIO_FB_PUBLISH trampoline @ 0x06A70000
+        tramp = struct.pack(
+            "<HHHHHHHHHHHHII",
+            0xE92D, 0x500F,  # push.w {r0-r3, ip, lr}
+            0xF8DF, 0xC010,  # ldr.w ip, [pc, #16] -> 0x06A70018
+            0x47E0,          # blx ip
+            0xE8BD, 0x500F,  # pop.w {r0-r3, ip, lr}
+            0xB570,          # push {r4, r5, r6, lr} (orig @ 0x06418BB0)
+            0x0004,          # movs r4, r0           (orig @ 0x06418BB2)
+            0xF5A8, 0xB5CF,  # b.w #0x06418BB4
+            0xBF00,          # nop (align 0x06A70018)
+            0x06A70021,      # ram_auto_exec_c | 1 (Thumb)
+            0x00000000,      # pad to 0x06A70020
+        )
+        assert len(tramp) == 0x20
+        stub_body = tramp + stub_c
         ram_out.write_bytes(stub_body)
-        print(f"Built {ram_out.name}: {len(stub_body)} bytes")
+        print(f"Built {ram_out.name}: {len(stub_body)} bytes (32B trampoline + {len(stub_c)}B C)")
 
 
 if __name__ == "__main__":

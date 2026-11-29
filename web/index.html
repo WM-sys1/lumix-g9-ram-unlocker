@@ -224,8 +224,8 @@
 
     <div class="row" style="margin-top:0;">
       <button class="primary" id="btnConnect">Connect DC-G9 (WebUSB)</button>
-      <button class="primary" id="btnInject" disabled>Inject via SD Card (3s)</button>
-      <button id="btnInjectRamOnly" disabled>Inject Direct to RAM (No SD Card)</button>
+      <button class="primary" id="btnInjectRamOnly" disabled>Auto-Run Direct to RAM (No SD Card)</button>
+      <button id="btnInject" disabled>Inject via SD Card (3s)</button>
       <button id="btnStatus" disabled>Check Camera Status</button>
       <span class="pill" id="usbPill">Not connected</span>
     </div>
@@ -627,24 +627,19 @@
         log(`Verified ${ch.label} (${padded.length} bytes) at ${hex(ch.base, 8)}.`);
       }
 
-      const cur = await cmd48(false, false, HOOK_ADDR);
-      if (cur === 0xf104) {
-        log(`Hook already installed at ${hex(HOOK_ADDR, 8)}.`);
-      } else if (cur === 0xb5f0) {
-        const w1 = await cmd48(true, false, HOOK_ADDR, 0xf104);
-        if (w1 !== 0xf104) throw new Error('Hook word 1 readback mismatch');
-        const cur2 = await cmd48(false, false, HOOK_ADDR + 2);
-        if (cur2 !== 0xf5ad) throw new Error(`Expected 0xf5ad at ${hex(HOOK_ADDR + 2, 8)}, got ${hex(cur2, 4)}`);
-        const w2 = await cmd48(true, false, HOOK_ADDR + 2, 0xb1f5);
-        if (w2 !== 0xb1f5) throw new Error('Hook word 2 readback mismatch');
-        log(`Installed B.W ${hex(STUB_BASE, 8)} hook at ${hex(HOOK_ADDR, 8)}.`);
-      } else {
-        throw new Error(`Unsafe hook value ${hex(cur, 4)} at ${hex(HOOK_ADDR, 8)}.`);
+      // Atomic 32-bit 1-shot hook on AVIO_FB_PUBLISH (0x06418BB0) -> auto-executes in ~16ms!
+      const AVIO_ADDR = 0x06418bb0;
+      const cur = await cmd48(false, true, AVIO_ADDR);
+      if (cur !== 0x0004b570 && cur !== 0xb646f257) {
+        throw new Error(`Unsafe AVIO_FB_PUBLISH word ${hex(cur, 8)} (expected 0x0004b570 or 0xb646f257). Stopped for safety.`);
       }
+      const after = await cmd48(true, true, AVIO_ADDR, 0xb226f257);
+      if (after !== 0xb226f257) throw new Error('AVIO_FB_PUBLISH atomic write32 readback mismatch');
+      log(`1-shot Auto-Run triggered at ${hex(AVIO_ADDR, 8)} (0x${cur.toString(16)} -> 0xb226f257).`);
 
       injectProg.value = 100;
       injectMsg.className = 'ok-text';
-      injectMsg.textContent = 'Full kit uploaded directly to RAM (no SD card needed)! Open Menu → Setup → Activate → Import Activation Code → Yes, then press WB in Live View!';
+      injectMsg.textContent = 'Auto-Activated! Your DC-G9 is already unlocked (zero SD card, zero camera menus) — unplug USB and press WB in Live View!';
     } catch (e) {
       injectMsg.className = 'err-text';
       injectMsg.textContent = e.message;

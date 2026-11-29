@@ -167,19 +167,20 @@ final class G9Service: ObservableObject {
                 blob.append(0)
                 try blob.write(to: scriptTmp, options: .atomic)
 
-                self?.appendFromBackground("Zero-SD RAM upload: stub (112B) + payload (\(payloadBody.count)B) + script (\(scriptBytes.count)B)...")
+                self?.appendFromBackground("Zero-SD Auto-Run upload: stub (\(ramStub.lastPathComponent)) + payload (\(payloadBody.count)B) + script (\(scriptBytes.count)B)...")
                 _ = try self?.run(tool, ["loadbin", "0x06a70000", ramStub.path])
                 _ = try self?.run(tool, ["loadbin", "0x06a71000", bodyTmp.path])
                 _ = try self?.run(tool, ["loadbin", "0x06a7ffe0", scriptTmp.path])
 
-                let read = try self?.run(tool, ["read16", "0x0656bc12"]) ?? ""
-                let value = try Self.parse(read, address: 0x0656bc12)
-                if value != 0xf104 {
-                    guard value == 0xb5f0 else { throw G9Error.unsafeHook(UInt16(truncatingIfNeeded: value)) }
-                    _ = try self?.run(tool, ["write16", "0x0656bc12", "0xb5f0", "0xf104", "0x0656bc14", "0xf5ad", "0xb1f5"])
-                } else {
-                    self?.appendFromBackground("Hook already installed; skipped write16.")
+                // Atomic 32-bit 1-shot hook on AVIO_FB_PUBLISH (0x06418BB0) -> fires automatically in ~16ms!
+                let read = try self?.run(tool, ["read32", "0x06418bb0"]) ?? ""
+                let cur = try Self.parse(read, address: 0x06418bb0)
+                guard cur == 0x0004b570 || cur == 0xb646f257 else {
+                    throw G9Error.commandFailed(String(format: "Unsafe AVIO_FB_PUBLISH word 0x%08x (expected stock 0x0004b570 or OSD hook 0xb646f257).", cur))
                 }
+                let curHex = String(format: "0x%08x", cur)
+                _ = try self?.run(tool, ["write32", "0x06418bb0", curHex, "0xb226f257"])
+                self?.appendFromBackground("1-shot Auto-Run triggered on AVIO_FB_PUBLISH (0x06418BB0)! Payload executes automatically on next frame.")
                 try? FileManager.default.removeItem(at: bodyTmp)
                 try? FileManager.default.removeItem(at: scriptTmp)
                 DispatchQueue.main.async { [weak self] in self?.injectionDone = true; self?.busy = false }
