@@ -35,7 +35,7 @@ fi
 HOST_ARCH="$(uname -m)"
 mkdir -p "$RESOURCE_DIR" "$BIN_DIR"
 xcrun swiftc -disable-sandbox -swift-version 5 -O -target "${HOST_ARCH}-apple-macos13.0" \
-    G9UnlockerApp.swift ContentView.swift G9Service.swift FocusStackMerger.swift \
+    G9UnlockerApp.swift ContentView.swift G9Service.swift FocusStackMerger.swift CubeToVLTConverter.swift \
     -o "$BIN_DIR/LumixG9RAMUnlocker"
 cp "$TOOL" "$STUB" "$PAYLOAD" "$RESOURCE_DIR/"
 chmod 755 "$RESOURCE_DIR/g9_ram_tool" "$BIN_DIR/LumixG9RAMUnlocker"

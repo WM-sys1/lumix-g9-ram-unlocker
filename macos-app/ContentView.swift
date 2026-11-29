@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var service = G9Service()
     @StateObject private var stackMerger = FocusStackMerger()
+    @StateObject private var lutConverter = CubeToVLTConverter()
     @State private var selectedVolume: URL?
     @State private var showHelp = false
     @State private var showLog = false
@@ -204,6 +205,37 @@ struct ContentView: View {
                         Text(stackMerger.statusText).font(.caption).foregroundStyle(.secondary)
                     }
                     if let err = stackMerger.errorMessage {
+                        Label(err, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(.red)
+                    }
+                }
+                section(title: "5  Custom LUT Converter (.cube → Panasonic .VLT)", subtitle: "Resample any 17³ / 33³ / 65³ .cube LUT to Panasonic 17×17×17 12-bit .VLT for native G9 V-Log L View Assist") {
+                    HStack(spacing: 12) {
+                        Button("Choose .cube LUT…") { lutConverter.chooseCubeFile() }
+                        TextField("Name (≤8)", text: $lutConverter.outputName)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 110)
+                        Text(".VLT → \(lutConverter.sanitizedFileName)")
+                            .font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 12) {
+                        if let selectedVolume {
+                            Button("Write .VLT to SD Card Root") { lutConverter.writeToSDCard(volume: selectedVolume) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!lutConverter.isReady)
+                        }
+                        Button("Save .VLT…") { lutConverter.saveToDisk() }
+                            .disabled(!lutConverter.isReady)
+                        if let saved = lutConverter.lastSavedURL {
+                            Button("Reveal in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([saved])
+                            }
+                        }
+                    }
+                    if !lutConverter.statusText.isEmpty {
+                        Text(lutConverter.statusText).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let err = lutConverter.errorMessage {
                         Label(err, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption).foregroundStyle(.red)
                     }
