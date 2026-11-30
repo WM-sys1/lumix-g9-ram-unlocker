@@ -16,6 +16,8 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Connects directly to your Panasonic Lumix DC-G9 over Wi-Fi for low-latency Live View and camera controls."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Saves full-resolution photos retrieved from your Panasonic Lumix DC-G9 SD card directly to your Photos library."
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Saves full-resolution photos retrieved from your Panasonic Lumix DC-G9 SD card directly to your Photos library."
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"

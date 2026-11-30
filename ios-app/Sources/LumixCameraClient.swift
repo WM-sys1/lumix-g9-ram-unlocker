@@ -51,7 +51,6 @@ final class LumixCameraClient: ObservableObject {
     @Published var focusPoint: CGPoint?
 
     // G9 Magic Menu RAM-Bridge State
-    @Published var wifiHDLevel: Int = 0      // 0=VGA (640x360), 1=540p (960x540), 2=720p (1280x720)
     @Published var modBitrate4K60: Int = 150 // 150..300 Mbps
     @Published var modLastStatus: String = ""
 
@@ -333,21 +332,32 @@ final class LumixCameraClient: ObservableObject {
         }
     }
 
-    func setWifiHD(level: Int) {
-        let clamped = max(0, min(2, level))
-        wifiHDLevel = clamped
+    /// Pause UDP Live View and switch the G9 into Wi-Fi Playback mode for fast SD card photo retrieval.
+    func enterPlaybackMode() async -> Bool {
+        guard connected else { return false }
+        keepAliveTask?.cancel()
+        stream.stop()
+        _ = try? await cgi("mode=stopstream")
+        let reply = (try? await cgi("mode=camcmd&value=playmode")) ?? ""
+        appendLog("playmode -> \(reply.prefix(60))")
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        return !reply.contains("err_")
+    }
+
+    /// Return the G9 from Playback mode back to Live View and restart the UDP stream.
+    func resumeLiveView() async {
         guard connected else { return }
-        let labels = ["VGA 360p", "540p qHD", "720p HD"]
-        modLastStatus = "Switching stream to \(labels[clamped])…"
-        Task {
-            _ = try? await cgi("mode=stopstream")
-            let r = try? await cgi("mode=accctrl&type=req_acc&value=4D454930-0100-1000-8001-020000000001&value2=G9M:WHD:\(clamped)")
-            appendLog("G9M:WHD:\(clamped) -> \((r ?? "nil").prefix(60))")
-            try? await Task.sleep(nanoseconds: 180_000_000)
-            _ = try? await cgi("mode=camcmd&value=recmode")
-            _ = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
-            _ = try? await cgi("mode=startstream&value=\(udpPort)")
-            modLastStatus = "Stream: \(labels[clamped])"
+        _ = try? await cgi("mode=camcmd&value=recmode")
+        _ = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
+        stream.start(port: udpPort)
+        _ = try? await cgi("mode=startstream&value=\(udpPort)")
+        keepAliveTask?.cancel()
+        keepAliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self, self.connected else { break }
+                _ = try? await self.cgi("mode=getstate")
+            }
         }
     }
 

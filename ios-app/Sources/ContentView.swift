@@ -70,6 +70,7 @@ struct ContentView: View {
     @State private var activeDial: ActiveDial?
     @State private var showTools = false
     @State private var showLUTImporter = false
+    @State private var showSDBrowser = false
     private let haptic = UISelectionFeedbackGenerator()
 
     private var uniforms: MonitorUniforms {
@@ -127,6 +128,7 @@ struct ContentView: View {
         }
         .statusBarHidden(true)
         .sheet(isPresented: $showTools) { monitorToolsSheet }
+        .fullScreenCover(isPresented: $showSDBrowser) { SDPhotoBrowserView(cam: cam) }
         .fileImporter(
             isPresented: $showLUTImporter,
             allowedContentTypes: [.item],
@@ -174,6 +176,19 @@ struct ContentView: View {
             // Bigger Liquid Glass Metal Shader Toggles
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
+                    if cam.connected {
+                        Button {
+                            haptic.selectionChanged()
+                            showSDBrowser = true
+                        } label: {
+                            Label("SD", systemImage: "photo.on.rectangle.angled")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 11).padding(.vertical, 9)
+                                .foregroundColor(.white)
+                                .shadow(color: .black.opacity(0.6), radius: 2)
+                                .liquidGlass(in: Capsule(), tint: .orange)
+                        }
+                    }
                     toolPill("709", active: cam.vlogAssist) { cam.vlogAssist.toggle() }
                     toolPill(lutLib.selectedID == nil ? "LUT" : "LUT*", active: lutLib.selectedID != nil || activeDial == .lut) {
                         withAnimation(.easeOut(duration: 0.16)) {
@@ -363,16 +378,12 @@ struct ContentView: View {
                 }
             case .mod:
                 VStack(spacing: 10) {
-                    // Row 1: Wi-Fi Live View HD Boost (patches postboot2 MJPEG table + restarts stream)
+                    // Row 1: G9 RAM-Bridge Quick Unlocks
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            Text("STREAM")
+                            Text("UNLOCK")
                                 .font(.caption2.bold())
                                 .foregroundColor(.white.opacity(0.75))
-                            choicePill("VGA 360p", selected: cam.wifiHDLevel == 0) { cam.setWifiHD(level: 0) }
-                            choicePill("540p HD", selected: cam.wifiHDLevel == 1) { cam.setWifiHD(level: 1) }
-                            choicePill("720p HD", selected: cam.wifiHDLevel == 2) { cam.setWifiHD(level: 2) }
-                            Divider().frame(height: 22).overlay(Color.white.opacity(0.3))
                             choicePill("V-Log L", selected: false) { cam.sendG9Mod("VLOG") }
                             choicePill("No-Limit", selected: false) { cam.sendG9Mod("NLM") }
                             choicePill("HEVC V-Log", selected: false) { cam.sendG9Mod("HEVC") }
@@ -530,7 +541,7 @@ struct ContentView: View {
     private var bottomDock: some View {
         HStack(spacing: 10) {
             // Always-visible pinned G9 MOD button on the left
-            dockButton(.mod, value: cam.wifiHDLevel == 0 ? "G9" : (cam.wifiHDLevel == 1 ? "540p" : "720p"))
+            dockButton(.mod, value: "G9")
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
