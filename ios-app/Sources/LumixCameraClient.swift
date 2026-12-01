@@ -20,6 +20,8 @@ final class LumixCameraClient: ObservableObject {
     @Published var statusMessage: String = "Connect iPhone Wi-Fi to DC-G9, then tap Connect"
     /// Live-view stream size negotiated with the camera ("uhd"/"fhd"/"vga"/"qvga").
     @Published var liveViewSize: String = "vga"
+    @Published var sharpenEnabled: Bool = true
+    @Published var sharpenAmount: Float = 0.70
     @Published var debugLog: String = ""
 
     // Exposure & Cinema Controls (smooth slider indices)
