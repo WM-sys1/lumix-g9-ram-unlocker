@@ -1,0 +1,132 @@
+# =============================================================================
+# 在 GitHub 云端 macOS 上编译「未签名」真机版 LumixG9Monitor.ipa
+# 文件位置：.github/workflows/build-ipa.yml
+# 触发方式：仓库 -> Actions -> "Build unsigned LumixG9Monitor.ipa" -> Run workflow
+# =============================================================================
+name: Build unsigned LumixG9Monitor.ipa
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned device IPA on macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show build environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcode-select -p
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate .xcodeproj with XcodeGen
+        working-directory: ios-app
+        run: |
+          xcodegen generate
+          echo "--- generated files ---"
+          ls -la
+          echo "--- project info ---"
+          xcodebuild -list -project LumixG9Monitor.xcodeproj
+
+      - name: Verify (or create) the LumixG9Monitor scheme
+        working-directory: ios-app
+        run: |
+          if xcodebuild -list -project LumixG9Monitor.xcodeproj \
+              | sed -n '/Schemes:/,$p' | grep -qw "LumixG9Monitor"; then
+            echo "Scheme LumixG9Monitor is present."
+          else
+            echo "Scheme missing -> regenerating with an explicit scheme definition."
+            cat > ci-scheme.yml <<'YML'
+          include:
+            - project.yml
+          schemes:
+            LumixG9Monitor:
+              build:
+                targets:
+                  LumixG9Monitor: all
+              run:
+                config: Release
+              archive:
+                config: Release
+          YML
+            xcodegen generate --spec ci-scheme.yml
+            xcodebuild -list -project LumixG9Monitor.xcodeproj
+          fi
+
+      - name: Build Release for a real iPhone (code signing disabled)
+        working-directory: ios-app
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project LumixG9Monitor.xcodeproj \
+            -scheme LumixG9Monitor \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            build 2>&1 | tee build/xcodebuild.log
+
+      - name: Package .app into Payload and zip as LumixG9Monitor.ipa
+        working-directory: ios-app
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/LumixG9Monitor.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Built .app not found at $APP_PATH"
+            find build/Build/Products -maxdepth 4 -type d -name "*.app" -print || true
+            exit 1
+          fi
+          echo "--- built .app ---"
+          ls -la "$APP_PATH"
+          echo "--- generated Info.plist ---"
+          plutil -p "$APP_PATH/Info.plist" || true
+          echo "--- confirm the .app really is unsigned ---"
+          codesign -dvvv "$APP_PATH" 2>&1 || echo "OK: no code signature, as expected"
+          rm -rf Payload LumixG9Monitor.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/LumixG9Monitor.app
+          zip -qry LumixG9Monitor.ipa Payload -x "*.DS_Store" "*__MACOSX*"
+          echo "--- IPA contents ---"
+          unzip -l LumixG9Monitor.ipa
+          echo "--- IPA integrity ---"
+          unzip -t LumixG9Monitor.ipa
+          echo "--- final file ---"
+          ls -lh LumixG9Monitor.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LumixG9Monitor-unsigned-IPA
+          path: ios-app/LumixG9Monitor.ipa
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Upload xcodebuild log if the build failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ios-app/build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 14
