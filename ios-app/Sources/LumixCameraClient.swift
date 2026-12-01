@@ -18,6 +18,8 @@ final class LumixCameraClient: ObservableObject {
     @Published var streamFrameKB: Int = 0
     @Published var batteryText: String = "--"
     @Published var statusMessage: String = "Connect iPhone Wi-Fi to DC-G9, then tap Connect"
+    /// Live-view stream size negotiated with the camera ("uhd"/"fhd"/"vga"/"qvga").
+    @Published var liveViewSize: String = "vga"
     @Published var debugLog: String = ""
 
     // Exposure & Cinema Controls (smooth slider indices)
@@ -153,7 +155,7 @@ final class LumixCameraClient: ObservableObject {
                 let cap = try? await cgi("mode=getinfo&type=capability")
                 appendLog("capability -> \((cap ?? "nil").prefix(60))")
                 let curm = try? await cgi("mode=getinfo&type=curmenu")
-                appendLog("curmenu -> \((curm ?? "nil").prefix(60))")
+                appendLog("curmenu -> \((curm ?? "nil").prefix(300))")
 
                 // 3. Enter Live View Remote Shooting mode ("Under remote control" on G9 LCD)
                 let recReply = try await cgi("mode=camcmd&value=recmode")
@@ -162,9 +164,18 @@ final class LumixCameraClient: ObservableObject {
                     throw NSError(domain: "Lumix", code: 2, userInfo: [NSLocalizedDescriptionKey: "recmode failed: \(recReply)"])
                 }
 
-                // 4. Request VGA Live View & open UDP socket BEFORE startstream
-                let szReply = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
-                appendLog("liveviewsize=vga -> \((szReply ?? "nil").prefix(60))")
+                // 4. Negotiate the best Live View size the camera supports,
+                //    then open the UDP socket BEFORE startstream. Unsupported
+                //    values only answer err_param and change nothing.
+                let best = await bestLiveViewSize(curmenu: curm)
+                liveViewSize = best
+                let szReply = try? await cgi("mode=setsetting&type=liveviewsize&value=\(best)")
+                appendLog("liveviewsize=\(best) -> \((szReply ?? "nil").prefix(60))")
+                if let r = szReply, r.contains("err_") {
+                    liveViewSize = "vga"
+                    let fb = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
+                    appendLog("fallback liveviewsize=vga -> \((fb ?? "nil").prefix(60))")
+                }
 
                 stream.start(port: udpPort)
                 let stReply = try await cgi("mode=startstream&value=\(udpPort)")
@@ -174,7 +185,7 @@ final class LumixCameraClient: ObservableObject {
                 }
 
                 connected = true
-                statusMessage = "Live View connected (VGA UDP :\(udpPort))"
+                statusMessage = "Live View connected (\(liveViewSize.uppercased()) UDP :\(udpPort))"
                 startKeepAlive()
             } catch {
                 stream.stop()
@@ -344,11 +355,35 @@ final class LumixCameraClient: ObservableObject {
         return !reply.contains("err_")
     }
 
+    /// Return the highest-quality liveviewsize the camera offers.
+    /// Priority: uhd > fhd > vga > qvga. Sizes advertised in curmenu
+    /// (menu_item_id_liveviewsize_<value>) are preferred; otherwise probe
+    /// harmlessly - an unsupported value just answers err_param.
+    private func bestLiveViewSize(curmenu: String?) async -> String {
+        let priority = ["uhd", "fhd", "vga", "qvga", "qvgg"]
+        if let menu = curmenu, menu.contains("liveviewsize") {
+            let supported = priority.filter { menu.contains("liveviewsize_\($0)") }
+            if let best = supported.first {
+                appendLog("camera offers liveviewsize: \(supported.joined(separator: ", ")) -> using \(best)")
+                return best
+            }
+        }
+        for size in ["uhd", "fhd", "vga"] {
+            if let r = try? await cgi("mode=setsetting&type=liveviewsize&value=\(size)"),
+               r.contains("ok") {
+                appendLog("probe liveviewsize=\(size) -> ok")
+                return size
+            }
+        }
+        appendLog("no liveviewsize larger than vga available; using vga")
+        return "vga"
+    }
+
     /// Return the G9 from Playback mode back to Live View and restart the UDP stream.
     func resumeLiveView() async {
         guard connected else { return }
         _ = try? await cgi("mode=camcmd&value=recmode")
-        _ = try? await cgi("mode=setsetting&type=liveviewsize&value=vga")
+        _ = try? await cgi("mode=setsetting&type=liveviewsize&value=\(liveViewSize)")
         stream.start(port: udpPort)
         _ = try? await cgi("mode=startstream&value=\(udpPort)")
         keepAliveTask?.cancel()
