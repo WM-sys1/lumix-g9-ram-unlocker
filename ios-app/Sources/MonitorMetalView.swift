@@ -14,6 +14,7 @@ struct MonitorUniforms {
     var lutEnabled: Int32 = 0
     var lutIntensity: Float = 1.0
     var lutSize: Float = 2.0
+    var sharpen: Float = 0.0
 }
 
 struct MonitorMetalView: UIViewRepresentable {
