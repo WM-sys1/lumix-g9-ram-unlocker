@@ -19,6 +19,7 @@ struct MonitorUniforms {
     int lutEnabled;       // 0=off, 1=apply 3D LUT texture(1)
     float lutIntensity;   // 0.0..1.0
     float lutSize;        // 17, 33, 65, etc.
+    float sharpen;        // 0=off, >0 unsharp-mask strength
 };
 
 vertex VertexOut monitor_vertex(
@@ -119,6 +120,21 @@ fragment float4 monitor_fragment(
 ) {
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float3 c = tex.sample(s, in.uv).rgb;
+
+    // Unsharp mask: the G9 only streams VGA (640x480). When that small frame is
+    // upscaled to a full-screen phone display it looks soft. Boost local contrast
+    // with a 5-tap high-pass before any colour / assist transforms.
+    if (u.sharpen > 0.001) {
+        float2 px = float2(1.0 / float(tex.get_width()), 1.0 / float(tex.get_height()));
+        float3 nbrN = tex.sample(s, in.uv + float2(0.0, -px.y)).rgb;
+        float3 nbrS = tex.sample(s, in.uv + float2(0.0,  px.y)).rgb;
+        float3 nbrW = tex.sample(s, in.uv + float2(-px.x, 0.0)).rgb;
+        float3 nbrE = tex.sample(s, in.uv + float2( px.x, 0.0)).rgb;
+        float3 blur = (nbrN + nbrS + nbrW + nbrE + c * 2.0) * (1.0 / 6.0);
+        // Clamp the high-pass so JPEG noise and halos are not over-amplified.
+        float3 hp = clamp(c - blur, -0.12, 0.12);
+        c = clamp(c + hp * u.sharpen * 2.0, 0.0, 1.0);
+    }
 
     if (u.vlogAssist != 0) {
         c = vlogToRec709(c);
