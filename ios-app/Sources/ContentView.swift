@@ -87,7 +87,8 @@ struct ContentView: View {
             viewAspect: 16.0 / 9.0,
             lutEnabled: lutActive ? 1 : 0,
             lutIntensity: lutLib.intensity,
-            lutSize: Float(lutLib.activeLUTData?.size ?? 2)
+            lutSize: Float(lutLib.activeLUTData?.size ?? 2),
+            sharpen: cam.sharpenEnabled ? cam.sharpenAmount : 0.0
         )
     }
 
@@ -617,6 +618,15 @@ struct ContentView: View {
                 }
                 Section("Focus Mode Note") {
                     Text("Use the FOCUS drawer to switch between AFS, AFC, AFF, and MF, or tap RESET AF to clear Touch-AF. Note: if the physical AFS/AFC/MF lever on the back of the G9 is set to MF, flip it to AFS/AFC to allow full autofocus.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Section("VGA Sharpness (G9 streams 640x480 only)") {
+                    Toggle("Sharpness Enhancement", isOn: $cam.sharpenEnabled)
+                    VStack(alignment: .leading) {
+                        Text("Amount: \(String(format: "%.2f", cam.sharpenAmount))")
+                        Slider(value: $cam.sharpenAmount, in: 0...1.0)
+                    }
+                    Text("The camera's Wi-Fi live view is limited to VGA. This Metal sharpening filter makes the upscaled image look crisper; it cannot create detail that is not in the stream.")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section("Metal Cinema Monitor Assists") {
